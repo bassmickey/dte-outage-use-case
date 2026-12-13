@@ -1,0 +1,44 @@
+{
+  "best_cv_score": 0.3976014005012896,
+  "best_params": {
+    "bagging_fraction": 0.5097242070293673,
+    "bagging_freq": 1,
+    "deterministic": true,
+    "feature_fraction": 0.5043971441152149,
+    "force_row_wise": true,
+    "lambda_l1": 1.0463331282216234e-08,
+    "lambda_l2": 2.2760111888667652e-06,
+    "learning_rate": 0.037595369958782716,
+    "max_depth": 10,
+    "metric": "average_precision",
+    "min_child_samples": 462,
+    "num_leaves": 100,
+    "num_threads": 4,
+    "objective": "binary",
+    "scale_pos_weight": 9.876482187680013,
+    "seed": 42,
+    "verbosity": -1
+  },
+  "default_cv_score": 0.3874205807485174,
+  "folds": [
+    {
+      "n_train": 60673,
+      "n_valid": 30294,
+      "validation_year": 2021
+    },
+    {
+      "n_train": 90967,
+      "n_valid": 30295,
+      "validation_year": 2022
+    },
+    {
+      "n_train": 121262,
+      "n_valid": 30295,
+      "validation_year": 2023
+    }
+  ],
+  "median_best_iteration": 115,
+  "n_trials": 60,
+  "name": "m1_C_two_day",
+  "task": "binary"
+}

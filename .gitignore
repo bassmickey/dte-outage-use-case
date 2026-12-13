@@ -15,3 +15,6 @@ data/app/*
 !data/app/*.parquet
 !data/app/*.geojson
 !data/app/.gitkeep
+# Large LightGBM files (~15-18 MB each) kept out of git to stay under the 50 MB app budget;
+# `python -m outage train-county` regenerates them. Metrics and params are committed.
+models/m2_singles_proxy_*.txt

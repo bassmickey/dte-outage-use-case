@@ -1,0 +1,44 @@
+{
+  "best_cv_score": 184.685208424194,
+  "best_params": {
+    "bagging_fraction": 0.8252551675907983,
+    "bagging_freq": 1,
+    "deterministic": true,
+    "feature_fraction": 0.683481246807783,
+    "force_row_wise": true,
+    "lambda_l1": 8.374209446359146e-08,
+    "lambda_l2": 5.7700688489783795e-06,
+    "learning_rate": 0.05574336388130666,
+    "max_depth": 7,
+    "metric": "tweedie",
+    "min_child_samples": 398,
+    "num_leaves": 113,
+    "num_threads": 4,
+    "objective": "tweedie",
+    "seed": 42,
+    "tweedie_variance_power": 1.31624491704469,
+    "verbosity": -1
+  },
+  "default_cv_score": 196.16506970089412,
+  "folds": [
+    {
+      "n_train": 60673,
+      "n_valid": 30294,
+      "validation_year": 2021
+    },
+    {
+      "n_train": 90967,
+      "n_valid": 30295,
+      "validation_year": 2022
+    },
+    {
+      "n_train": 121262,
+      "n_valid": 30295,
+      "validation_year": 2023
+    }
+  ],
+  "median_best_iteration": 55,
+  "n_trials": 60,
+  "name": "m2_customer_hours_C_two_day",
+  "task": "tweedie"
+}

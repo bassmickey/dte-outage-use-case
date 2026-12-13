@@ -1,0 +1,43 @@
+{
+  "best_cv_score": 2.2947273810305195,
+  "best_params": {
+    "bagging_fraction": 0.6067202384695879,
+    "bagging_freq": 1,
+    "deterministic": true,
+    "feature_fraction": 0.5769346569404573,
+    "force_row_wise": true,
+    "lambda_l1": 3.843585452935838,
+    "lambda_l2": 1.1224649430321906e-07,
+    "learning_rate": 0.011858208089326416,
+    "max_depth": 6,
+    "metric": "poisson",
+    "min_child_samples": 299,
+    "num_leaves": 63,
+    "num_threads": 4,
+    "objective": "poisson",
+    "seed": 42,
+    "verbosity": -1
+  },
+  "default_cv_score": 2.309731791676002,
+  "folds": [
+    {
+      "n_train": 60673,
+      "n_valid": 30294,
+      "validation_year": 2021
+    },
+    {
+      "n_train": 90967,
+      "n_valid": 30295,
+      "validation_year": 2022
+    },
+    {
+      "n_train": 121262,
+      "n_valid": 30295,
+      "validation_year": 2023
+    }
+  ],
+  "median_best_iteration": 1046,
+  "n_trials": 60,
+  "name": "m2_singles_proxy_C_two_day",
+  "task": "poisson"
+}

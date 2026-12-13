@@ -1,0 +1,43 @@
+{
+  "best_cv_score": 2.084284570086107,
+  "best_params": {
+    "bagging_fraction": 0.9107777001943655,
+    "bagging_freq": 1,
+    "deterministic": true,
+    "feature_fraction": 0.9490635780634378,
+    "force_row_wise": true,
+    "lambda_l1": 4.470045530917727e-08,
+    "lambda_l2": 1.0606045022234025e-06,
+    "learning_rate": 0.04237113244275047,
+    "max_depth": 7,
+    "metric": "l1",
+    "min_child_samples": 51,
+    "num_leaves": 91,
+    "num_threads": 4,
+    "objective": "regression_l1",
+    "seed": 42,
+    "verbosity": -1
+  },
+  "default_cv_score": 2.1018592307332997,
+  "folds": [
+    {
+      "n_train": 7196,
+      "n_valid": 3698,
+      "validation_year": 2021
+    },
+    {
+      "n_train": 10894,
+      "n_valid": 3677,
+      "validation_year": 2022
+    },
+    {
+      "n_train": 14571,
+      "n_valid": 3274,
+      "validation_year": 2023
+    }
+  ],
+  "median_best_iteration": 127,
+  "n_trials": 60,
+  "name": "m3_tail",
+  "task": "mae"
+}

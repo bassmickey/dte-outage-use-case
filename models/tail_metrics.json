@@ -1,0 +1,94 @@
+{
+  "rows": {
+    "train": 17845,
+    "test": 7052
+  },
+  "tuned": {
+    "mae": 1.991144552564422,
+    "rmse": 10.678726800275966,
+    "n": 7052
+  },
+  "default": {
+    "mae": 1.992862067659679,
+    "rmse": 10.685291938781297,
+    "n": 7052
+  },
+  "baselines": {
+    "county_median": {
+      "mae": 2.2712705615428246,
+      "rmse": 11.562470585267118,
+      "n": 7052
+    },
+    "overall_median": {
+      "mae": 2.2712705615428246,
+      "rmse": 11.562470585267118,
+      "n": 7052
+    }
+  },
+  "cv_best": 2.084284570086107,
+  "cv_default": 2.1018592307332997,
+  "num_boost_round": 127,
+  "test_tail_hours_median": 0.0,
+  "shap_top": [
+    {
+      "feature": "peak_share",
+      "mean_abs_shap": 0.6177087533728569
+    },
+    {
+      "feature": "peak_customers_out",
+      "mean_abs_shap": 0.490104721240565
+    },
+    {
+      "feature": "hours_to_peak",
+      "mean_abs_shap": 0.23869435808317838
+    },
+    {
+      "feature": "w_gust_max_mph",
+      "mean_abs_shap": 0.2098971864662068
+    },
+    {
+      "feature": "w_gust50_hrs",
+      "mean_abs_shap": 0.10879527686712905
+    },
+    {
+      "feature": "w_precip_in",
+      "mean_abs_shap": 0.08449261101769222
+    },
+    {
+      "feature": "w_temp_max_c",
+      "mean_abs_shap": 0.06835701000342459
+    },
+    {
+      "feature": "doy_sin",
+      "mean_abs_shap": 0.06533393605001078
+    },
+    {
+      "feature": "w_gust40_hrs",
+      "mean_abs_shap": 0.05996843075168872
+    },
+    {
+      "feature": "w_precip_max6h_in",
+      "mean_abs_shap": 0.05552806983971837
+    },
+    {
+      "feature": "w_temp_min_c",
+      "mean_abs_shap": 0.04560627175358226
+    },
+    {
+      "feature": "singles_proxy_7d",
+      "mean_abs_shap": 0.032777760059513966
+    },
+    {
+      "feature": "singles_proxy_365d",
+      "mean_abs_shap": 0.030670763417931225
+    },
+    {
+      "feature": "w_wind_max_mph",
+      "mean_abs_shap": 0.023429770217542605
+    },
+    {
+      "feature": "customers",
+      "mean_abs_shap": 0.020429792590126797
+    }
+  ]
+}

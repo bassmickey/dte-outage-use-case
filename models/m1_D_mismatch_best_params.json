@@ -1,0 +1,44 @@
+{
+  "best_cv_score": 0.4257886739952314,
+  "best_params": {
+    "bagging_fraction": 0.7297823261152344,
+    "bagging_freq": 1,
+    "deterministic": true,
+    "feature_fraction": 0.8419890602150559,
+    "force_row_wise": true,
+    "lambda_l1": 9.93997566109959e-07,
+    "lambda_l2": 2.282437812325729,
+    "learning_rate": 0.02686064574022683,
+    "max_depth": 10,
+    "metric": "average_precision",
+    "min_child_samples": 366,
+    "num_leaves": 22,
+    "num_threads": 4,
+    "objective": "binary",
+    "scale_pos_weight": 30.806852518722692,
+    "seed": 42,
+    "verbosity": -1
+  },
+  "default_cv_score": 0.4239819150961615,
+  "folds": [
+    {
+      "n_train": 60673,
+      "n_valid": 30294,
+      "validation_year": 2021
+    },
+    {
+      "n_train": 90967,
+      "n_valid": 30295,
+      "validation_year": 2022
+    },
+    {
+      "n_train": 121262,
+      "n_valid": 30295,
+      "validation_year": 2023
+    }
+  ],
+  "median_best_iteration": 376,
+  "n_trials": 60,
+  "name": "m1_D_mismatch",
+  "task": "binary"
+}
