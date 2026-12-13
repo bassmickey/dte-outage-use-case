@@ -15,8 +15,10 @@ sequentially over every day from ``start_date`` to ``end_date`` and vectorised o
    probability ``detectable_fraction``.
 2. ``log(rate) = county_offset[county, year] + b_gust*z(max_gust) + b_gust_hrs*z(hours_gust_40) +
    b_rain*z(precip) + b_ice*(freezing_rain_hours > 0) + b_leaf*leaf_on*tree_canopy_pct +
-   b_exp*log(length_mi*pct_overhead) + b_health*health + b_incip*incipient_active +
-   Normal(0, noise_sd)``; singles ~ Poisson(rate). z() standardises over all DTE county-days.
+   b_exp*log(length_mi*pct_overhead) + b_health*health + b_incip*w(episode_day) +
+   Normal(0, noise_sd)``; singles ~ Poisson(rate). ``w`` ramps from 0 on an episode's first day
+   to 1 after ``incipient_ramp_days`` (see :func:`incipient_weight`).
+   z() standardises over all DTE county-days.
    Weather is always the circuit county's OBSERVED series; a county-day with no weather record is
    filled (gust and precip with the county-month median, flags with 0) and the share is logged.
 3. Calibration: ``county_offset`` is solved per county x year so the expected synthetic total equals
@@ -105,6 +107,7 @@ class Design:
     n_years: int
     n_counties: int
     max_log_rate: float = MAX_LOG_RATE  # log of the most singles a circuit can expect in a day
+    incip_ramp_days: int = 0  # days for the incipient boost to reach full strength (0: at once)
 
     @property
     def group(self) -> np.ndarray:
@@ -282,6 +285,7 @@ def prepare(cfg: Config) -> Prepared:
         n_years=len(years),
         n_counties=len(counties),
         max_log_rate=float(np.log(float(syn.get("max_daily_rate", np.exp(MAX_LOG_RATE))))),
+        incip_ramp_days=int(syn.get("incipient_ramp_days", 0)),
     )
     targets = county_year_targets(inputs["county_day"], counties, years, shares)
     return Prepared(
@@ -338,7 +342,7 @@ def simulate(design: Design, offsets: np.ndarray, rng: np.random.Generator) -> S
         log_rate = (
             offset_by_circuit[design.year_idx[d]]
             + design.other[d]
-            + design.b_incip * active
+            + design.b_incip * incipient_weight(age, design.incip_ramp_days)
             + noise_rng.normal(0.0, design.noise_sd, size=n_circuits)
         )
         uniform = pois_rng.random(n_circuits)
@@ -351,6 +355,19 @@ def simulate(design: Design, offsets: np.ndarray, rng: np.random.Generator) -> S
         ami.advance_episodes(remaining, today > 0)
         age[remaining == 0] = 0
     return SimResult(counts, incipient, detect_arr, episode_day)
+
+
+def incipient_weight(episode_day: np.ndarray, ramp_days: int) -> np.ndarray:
+    """Share of ``b_incip`` applied on each day of an episode (``episode_day`` 0 = no episode).
+
+    A fault worsens over time: day 1 gets no boost, which then grows linearly to full strength on
+    day ``ramp_days + 1``. Meter signatures appear from day 1, so AMI sees the fault before the
+    single rate rises. ``ramp_days = 0`` applies the full boost on every episode day.
+    """
+    day = np.asarray(episode_day, dtype=float)
+    if ramp_days <= 0:
+        return (day > 0).astype(float)
+    return np.clip((day - 1.0) / ramp_days, 0.0, 1.0) * (day > 0)
 
 
 def noise_factor(noise_sd: float) -> float:
@@ -465,7 +482,8 @@ def calibrate(
     bracket = Bracket.empty(targets.shape)
     for iteration, _ in enumerate(seeds, start=1):
         sim = simulate(design, offsets, np.random.default_rng(seeds[0]))
-        exp_sum = cell_sums(design, base_exp * np.exp(design.b_incip * sim.incipient))
+        boost = design.b_incip * incipient_weight(sim.episode_day, design.incip_ramp_days)
+        exp_sum = cell_sums(design, base_exp * np.exp(boost))
         realised = cell_sums(design, sim.counts)
         expected = np.exp(offsets) * nm * exp_sum
         dev = deviation(realised, targets)

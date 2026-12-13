@@ -693,3 +693,26 @@ def test_max_daily_rate_caps_the_singles_of_one_circuit_day(cfg: Config) -> None
     # Assert
     assert counts.max() < 20
     assert counts.mean() == pytest.approx(3.0, rel=0.2)
+
+
+def test_incipient_weight_ramps_from_day_one_to_full_strength() -> None:
+    # Arrange
+    days = np.array([0, 1, 2, 3, 4, 9])
+    # Act
+    ramped = mod.incipient_weight(days, 3)
+    instant = mod.incipient_weight(days, 0)
+    # Assert
+    assert ramped.tolist() == pytest.approx([0.0, 0.0, 1 / 3, 2 / 3, 1.0, 1.0])
+    assert instant.tolist() == [0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+
+def test_a_ramped_boost_gives_fewer_singles_early_in_an_episode(cfg: Config) -> None:
+    # Arrange: frequent episodes and a strong boost
+    prep, offsets = _low_rate_design(cfg, duration=5, per_day=1.0)
+    instant = dataclasses.replace(prep.design, b_incip=3.0, incip_ramp_days=0)
+    ramped = dataclasses.replace(instant, incip_ramp_days=3)
+    # Act
+    sims = [mod.simulate(d, offsets, np.random.default_rng(4)) for d in (instant, ramped)]
+    day_one = [s.counts[s.episode_day == 1].mean() for s in sims]
+    # Assert: no boost on day 1 when ramped, so far fewer singles that day
+    assert day_one[1] < 0.5 * day_one[0]
