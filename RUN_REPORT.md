@@ -6,7 +6,7 @@
 |---|---|---|
 | 1 | Scaffold | done |
 | 2 | Real data ingest (census, EAGLE-I, Storm Events, stations) | done |
-| 3 | Weather ingest (ASOS, NBS) | in progress (downloads running) |
+| 3 | Weather ingest (ASOS, NBS) | in progress (ASOS done: 696 station-years, 5.8M hourly rows; NBS running) |
 | 4 | Targets and M1–M3 | in progress (targets built; M1–M3 code + tests done, real training waits for weather) |
 | 5 | Synthetic layer | in progress (code done, circuits built; `synth` waits for county features) |
 | 6 | M4, M5 and sweep | pending |
