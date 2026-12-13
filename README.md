@@ -4,21 +4,40 @@ A demo that asks: **can we predict single-customer outages ("singles") about 24 
 the weather hits**, so crews can sweep at-risk circuits while they are already nearby?
 
 It shows two use cases side by side: a circuit model **without AMI** (M4) and one **with AMI**
-smart-meter signals (M5), plus county-level models built on real outage history. A Streamlit
-app presents the results on five pages.
+smart-meter signals (M5), plus county-level models built on real outage history. A second
+question is how much **circuit condition** (tree-trim cycle, vegetation regrowth, equipment age)
+adds on top of the weather forecast. A Streamlit app for crew planners has six pages in a top
+menu: Tomorrow, Storm Outlook, Crew Plan, Circuit Condition, AMI Alerts and About the Data.
 
-Build status and results: `RUN_REPORT.md`. Full design: `IMPLEMENTATION_PLAN.md`.
+Build status and results: `RUN_REPORT.md`. Model metrics: `docs/MODEL_PERFORMANCE.md` (written
+by `python -m outage perf-report`). Full design: `IMPLEMENTATION_PLAN.md`. Evidence behind the
+condition coefficients: `docs/circuit_condition_research.md`. What planners need from each page:
+`docs/PLANNER_NEEDS.md`.
 
 ## What is real and what is synthetic
 
 | Layer | Data | Real or synthetic |
 |---|---|---|
 | County level, all 83 Michigan counties | EAGLE-I outages, NOAA ASOS observations, NOAA National Blend of Models forecasts, NOAA Storm Events | **Real** |
-| Circuit level, DTE's 13-county territory | Circuits, attributes, single outages, AMI signals, waveforms | **Synthetic**, driven by real weather and calibrated to real county totals |
+| Circuit level, DTE's 13-county territory | Circuits, condition history, single outages, AMI signals, waveforms | **Synthetic**, driven by real weather and calibrated to real county totals |
+| Circuit inputs that are real | NLCD 2018 tree canopy around each circuit; ACS year-built by census tract (sets when local equipment was installed); DTE's published trim-cycle and fleet-age figures | **Real** (canopy) or **real proxy / real aggregate** |
 
-The AMI uplift shown in the demo is built into the synthetic generator, so it is illustrative
-only. Real evidence needs a utility's outage (OMS) history and AMI event data. The app shows
-this caveat on every synthetic page.
+Per circuit field:
+
+| Field | Source | Status |
+|---|---|---|
+| `tree_canopy_pct` | NLCD Tree Canopy Cover 2018 (USFS/MRLC), mean within 400 m of the circuit point | REAL (1,153 of 1,155 circuits) |
+| Equipment install era | ACS 5-year B25034 "year structure built", by census tract | REAL proxy |
+| Trim cycle target, crew capacity | DTE Distribution Grid Plan figures | REAL aggregate; per-circuit schedule SYNTHETIC |
+| Trim dates, vegetation regrowth | `outage.synthetic.condition` | SYNTHETIC |
+| Poles, transformers, cutouts, arresters, conductor, ages, replacements | `outage.synthetic.condition`, tuned to DTE's published pole age (mean 48 yrs, ~49% over 50) and porcelain-cutout counts | SYNTHETIC, calibrated to REAL fleet figures |
+| Circuit location, customers, length, % overhead, AMI flag | Placed by census-tract population | SYNTHETIC |
+| Singles, AMI signals, waveforms | `outage.synthetic.singles/ami/waveforms` | SYNTHETIC, calibrated to the REAL county singles proxy |
+
+The AMI uplift and the condition uplift shown in the demo are built into the synthetic
+generator, so they are illustrative only. Real evidence needs a utility's outage (OMS)
+history, trim records, asset register and AMI event data. The app shows this caveat on every
+synthetic page.
 
 ## Models
 
@@ -27,8 +46,16 @@ this caveat on every synthetic page.
 | M1 | County-day | Real | Probability of an outage day (calibrated LightGBM) |
 | M2 | County-day | Real | Customer-hours (Tweedie) and a singles proxy (Poisson) |
 | M3 | Storm event | Real | Hours of clean-up tail after the peak |
-| M4 | Circuit-day | Synthetic | Probability of at least one single, without AMI |
-| M5 | Circuit-day | Synthetic | The same, with AMI rolling features (also run at 50% AMI coverage) |
+| M4_base | Circuit-day | Synthetic | Probability of at least one single: weather and static circuit attributes only |
+| M4 | Circuit-day | Synthetic | M4_base plus circuit-condition features (trim, vegetation estimate, equipment age), no AMI |
+| M5_base | Circuit-day | Synthetic | M4_base plus AMI rolling features |
+| M5 | Circuit-day | Synthetic | M4 plus AMI (also run at 50% AMI coverage as M5_cov50) |
+
+Condition features use only records dated on or before D−1 (trims done, replacements made);
+AMI windows end at D−2. The generator's hidden truth (`health`, true encroachment, equipment
+hazard, incipient faults) is never a feature. As an evaluation-only **ceiling**, the
+generator's own expected rate is scored with all hidden truth, once with observed weather and
+once with the day-ahead forecast. It shows how much headroom the synthetic world allows.
 
 **Is the forecast good enough?** M1 is trained four ways on the same county-days: with observed
 weather (a perfect-forecast ceiling), with day-ahead and two-day-ahead National Blend forecasts,
@@ -78,6 +105,7 @@ Individual steps:
 ```powershell
 python -m outage check-hosts
 python -m outage download-census
+python -m outage download-condition
 python -m outage download-eaglei --years 2018-2025 --delete-raw
 python -m outage download-storms
 python -m outage download-weather --kind all
@@ -85,6 +113,7 @@ python -m outage build-targets
 python -m outage train-county
 python -m outage synth
 python -m outage train-circuit
+python -m outage perf-report
 python -m outage app-data
 ```
 
@@ -113,6 +142,10 @@ All public; no accounts, keys or licenses.
 - Storm reports: NOAA NCEI Storm Events Database (context only; never a model feature, because
   it is written after the fact).
 - Geography: US Census Bureau cartographic boundaries and 2020 centers of population.
+- Tree canopy: NLCD Tree Canopy Cover 2018 (USFS, via the MRLC GeoServer WCS; public domain).
+- Year structure built: Census ACS 5-year table B25034 by tract (summary file, no key).
+- DTE program and fleet figures: DTE Distribution Grid Plan filings (cited in
+  `docs/circuit_condition_research.md`).
 
 ## Limits
 
@@ -132,6 +165,16 @@ All public; no accounts, keys or licenses.
   signature that a forecast issued on D−1 can see; real systems may have far fewer. Because the
   forecast only sees meter data through D−2 and a fault ends at its first outage, the per-day
   gain from AMI is limited even in the synthetic world.
+- **Condition uplift.** Trim dates, regrowth, equipment inventory and hazard curves are
+  synthetic. Their coefficients come from published studies (see the research doc), but how
+  strongly condition drives singles in the demo is a generator setting. The real parts are the
+  canopy around each circuit, the age of local housing, and DTE's fleet-wide figures. The
+  demo shows how a condition model would be built and judged, not that DTE's circuits behave
+  this way.
+- **Canopy vintage.** One 2018 canopy layer is used for every day, so canopy growth or loss
+  after 2018 is not seen. Two circuits over water fall back to a synthetic draw.
+- **No real circuit map.** OpenStreetMap substations and lines were not reachable from the
+  build environment, so circuit locations are placed by census-tract population.
 - **Truck-roll cost.** The default cost per return trip is a placeholder, not DTE's real cost;
   the app lets you enter your own.
 
@@ -143,12 +186,16 @@ tables with the same columns and types and rerun from `train-circuit`:
 
 | Synthetic table (`data/processed/`) | Real source | Key columns |
 |---|---|---|
-| `circuits.parquet` | GIS / asset register | circuit_id, county_fips, lat, lon, length_mi, pct_overhead, tree_canopy_pct, pole_age_yrs, years_since_trim, n_customers, voltage_kv, has_ami |
+| `circuits.parquet` | GIS / asset register | circuit_id, county_fips, lat, lon, length_mi, pct_overhead, tree_canopy_pct, n_customers, voltage_kv, has_ami |
+| `trim_events.parquet` | Vegetation management work orders | circuit_id, trim_date, kind (cycle / hotspot), miles |
+| `equipment.parquet` | Asset register | asset_id, circuit_id, asset_type, subtype (e.g. porcelain, covered), install_date |
+| `equipment_events.parquet` | Replacement work orders | event_date, circuit_id, asset_id, asset_type, kind, new_subtype |
 | `singles.parquet` | OMS outage history (single-customer tickets) | circuit_id, start_ts (UTC), customers_affected, hidden_behind_multiple |
 | `ami_daily.parquet` | AMI head-end events aggregated per circuit-day | circuit_id, date, momentary_count, sag_count, last_gasp_restore_pairs, voltage_std_pu, incipient_signature_count, pct_meters_reporting |
 
-`circuits_hidden.parquet` and `incipient_hidden.parquet` are synthetic ground truth used only
-for evaluation; real data has no equivalent and the models never read them.
+`condition_hidden.parquet`, `equipment_hidden.parquet`, `expected_rate_hidden.parquet` and
+`incipient_hidden.parquet` are synthetic ground truth used only for evaluation; real data has no
+equivalent and the models never read them.
 
 ## Development
 

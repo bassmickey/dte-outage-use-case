@@ -16,9 +16,11 @@ Exact versions: `requirements.lock`. Note: pandas 3.x (copy-on-write, default `s
 plotly 7, streamlit 1.68, numpy 2.
 
 ## CLI (`python -m outage <command>`, all idempotent and resumable)
-check-hosts · download-census · download-eaglei [--years 2018-2025] [--delete-raw] ·
-download-storms · download-weather [--kind observed|forecast|all] [--stations] [--years] ·
-build-targets [--counties] · train-county · synth · train-circuit · app-data · all · app.
+check-hosts · download-census · download-condition [--years] (NLCD canopy, ACS year built) ·
+download-eaglei [--years 2018-2025] [--delete-raw] · download-storms ·
+download-weather [--kind observed|forecast|all] [--stations] [--years] · build-targets
+[--counties] · train-county · synth (circuits, records, singles, waveforms) · train-circuit ·
+perf-report (writes docs/MODEL_PERFORMANCE.md) · app-data · all · app.
 Every command takes `--config path/to/settings.yaml`.
 
 ## How a step plugs in
@@ -34,19 +36,25 @@ Every command takes `--config path/to/settings.yaml`.
   uses `fips_code`. Timestamps tz-aware UTC; daily tables use naive local-Detroit `date`.
 
 ## Repo map
-- `src/outage/{config,net,contracts,pipeline,sweep,app_data}.py`, `__main__.py` (Typer CLI)
-- `src/outage/ingest/` census, eaglei, storm_events, stations, asos, nbm
+- `src/outage/{config,net,contracts,pipeline,sweep,app_data,report}.py`, `__main__.py` (Typer CLI)
+- `src/outage/ingest/` census, eaglei, storm_events, stations, asos, nbm, canopy, acs
 - `src/outage/targets/` county_targets, events · `features/` weather, county, circuit
-- `src/outage/synthetic/` circuits, singles, ami, waveforms (all SYNTHETIC)
-- `src/outage/models/` tuning, county_model, tail_model, circuit_model, evaluate, explain
-- `src/outage/ui/` all logic for pages · `app/` thin Streamlit pages
+- `src/outage/synthetic/` circuits, condition (trims, regrowth, equipment, hazard, health),
+  records (writes condition tables), singles, ami, waveforms (all SYNTHETIC)
+- `src/outage/models/` tuning, county_model, tail_model, circuit_model (M4_base, M4, M5_base,
+  M5, M5_cov50, generator ceiling), evaluate, explain
+- `src/outage/ui/` all logic (`views/` one module per page) · `app/Home.py` runs
+  `st.navigation(position="top")` over thin scripts in `app/sections/`
+- `docs/` research, planner needs, generated MODEL_PERFORMANCE.md
 - `tests/unit`, `tests/integration`, `tests/network`, `tests/fixtures/<area>/`
 
 ## Data rules
 - Never commit `data/` except `data/app/` (small app tables). Everything else is regenerated.
 - Storm Events are never model features (written after the fact).
 - No look-ahead: `fc1_` = latest NBS run at or before 13:00 UTC on D-1; `fc2_` = D-2.
-  Antecedent/history features end before D. `health` and `incipient_active` are never features.
+  Antecedent/history features end before D. Condition features use records dated <= D-1;
+  AMI windows end at D-2. Hidden truth (`*_hidden.parquet`, `health`, `incipient_active`)
+  is never a feature; only `circuit_model.generator_ceiling` reads `expected_rate_hidden`.
 - 2024–2025 is the test period: never used for tuning, early stopping or calibration.
 - Synthetic layer and AMI uplift are illustrative; say so in UI and README.
 

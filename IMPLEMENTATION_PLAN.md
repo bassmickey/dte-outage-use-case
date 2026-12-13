@@ -6,6 +6,8 @@
 **Target machines:** built in the Linux cloud session, but it must also run on the user's **corporate Windows laptop** (Python 3.12, `.venv` at repo root, corporate proxy with TLS inspection). Every rule in Section 2.2 applies from the first commit.
 **UI reference:** a design mock of the four main screens exists at https://claude.ai/artifact/EmanSphLNUCCZegVmdqJDt (for the user; Section 10 describes everything you need to build).
 
+**Phase 2 (circuit condition, planner UI) changed parts of Sections 7–11. Section 16 lists what it supersedes; where they disagree, Section 16 wins.**
+
 **No accounts, keys or licenses are needed.** Every data source below is a public download with no sign-up. Do not add any source that needs registration, an API key or a paid plan.
 
 ---
@@ -609,3 +611,57 @@ Project purpose in two lines, setup commands, CLI commands, repo map, data rules
 - Iowa Environmental Mesonet ASOS and MOS archives (Iowa State University), NOAA NWS National Blend of Models.
 - NOAA NCEI Storm Events Database.
 - US Census Bureau cartographic boundary files and 2020 centers of population.
+
+---
+
+## 16. Phase 2 addendum: circuit condition and planner UI
+
+Question: how much does circuit condition (trim cycle, vegetation regrowth, equipment age) add
+to the day-ahead forecast for singles? Evidence and every coefficient's source:
+`docs/circuit_condition_research.md`. Planner decisions behind the pages: `docs/PLANNER_NEEDS.md`.
+
+**Supersedes in Section 7.1:** `pole_age_yrs` and `years_since_trim` are no longer static circuit
+columns. `tree_canopy_pct` (a 0–1 share) comes from REAL NLCD 2018 canopy within 400 m of the
+circuit point, with the beta draw only as a fallback. Circuits carry `canopy_source` and
+`tract_geoid`.
+
+**New real inputs (`download-condition`):** `ingest/canopy.py` (NLCD Tree Canopy Cover via the
+MRLC WCS, one tile grid per county) and `ingest/acs.py` (ACS 5-year B25034 year built by tract,
+summary file, no key). The tract's housing age shifts each circuit's equipment install era.
+
+**New synthetic condition layer (`synthetic/condition.py`, written by `synthetic/records.py`):**
+- trim schedule from a burn-in year with DTE's target cycle and yearly crew capacity, so a
+  backlog builds; cycle and hot-spot trims → `trim_events.parquet`;
+- vegetation encroachment resets at each trim and regrows logistically with the growing season,
+  canopy and a hidden per-circuit growth factor;
+- equipment inventory (poles, transformers, cutouts, arresters, conductor) → `equipment.parquet`;
+  Weibull lifetimes with hidden frailty, an inspection program and a porcelain-cutout program →
+  `equipment_events.parquet`;
+- hidden daily truth → `condition_hidden.parquet` (veg_encroach, equip_log_hazard, health,
+  health_static) and `equipment_hidden.parquet`.
+
+**Supersedes in Section 7.2:** the single rate gains `b_veg·E + b_veg_wind·E·leaf_on·z(gust) +
+b_equip·log(H/H_ref)`, and `health` varies by day. The incipient-fault start probability is a
+(days × circuits) matrix tied to equipment hazard. Calibration keeps every county-year within
+±10% of the real singles proxy. `expected_rate_hidden.parquet` holds the generator's expected
+rate for the test years, with observed and with day-ahead (fc1) weather.
+
+**Supersedes in Section 8:** five models share one tuning budget: M4_base (no condition, no AMI),
+M4 (+ condition), M5_base (+ AMI, no condition), M5 (+ both), M5_cov50. Condition features use
+records dated ≤ D−1: years_since_trim, trim_overdue_yrs, veg_encroach_est, veg_wind_exposure,
+pole_age_mean, pole_age_p90, share_poles_over_60, transformer_age_mean, porcelain_cutout_share,
+sic_arrester_share, covered_conductor_share, replacements_365d. Metrics add the condition
+uplift and an evaluation-only generator ceiling (`generator_ceiling` is the only reader of
+`expected_rate_hidden`). The app shows M4, M5 and M5_cov50.
+
+**Supersedes in Section 10:** `app/Home.py` runs `st.navigation(position="top")` over
+`app/sections/`: Tomorrow, Storm Outlook, Crew Plan, Circuit Condition, AMI Alerts, About the
+Data. The forecast day is shared across pages. The Model Performance page is gone; its numbers
+are in `docs/MODEL_PERFORMANCE.md`, written by `perf-report` (classifier PR-AUC, ROC-AUC, Brier,
+base rate; regressor MAE and R² on raw and log1p scale). References to that page in earlier
+sections now mean that document.
+
+**Supersedes in Sections 9 and 11:** the `circuits` contract drops `pole_age_yrs` and
+`years_since_trim`; new contracts `trim_events`, `equipment`, `equipment_events`,
+`condition_hidden`, `equipment_hidden`, `expected_rate_hidden`, `canopy_tiles`,
+`tract_year_built`, `app_condition`. New commands: `download-condition`, `perf-report`.

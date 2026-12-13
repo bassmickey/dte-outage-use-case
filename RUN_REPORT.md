@@ -17,17 +17,19 @@
 
 | # | Milestone | Status |
 |---|---|---|
-| P0 | Rebuild data in a fresh container (census, Storm Events, EAGLE-I 2018–2025, weather) | done except weather (ASOS/NBS running) |
+| P0 | Rebuild data in a fresh container (census, Storm Events, EAGLE-I 2018–2025, weather) | done except NBS forecasts (running) |
 | P1 | Research: `docs/circuit_condition_research.md` (+ `docs/research/`) | done |
 | P2 | R² in regression metrics; `perf-report` writes `docs/MODEL_PERFORMANCE.md` | done |
 | P3 | Real condition data: NLCD canopy (MRLC WCS), ACS year built (summary file) | done |
-| P4 | Time-varying synthetic condition layer, wired into singles and AMI | code done; calibration waits for weather |
-| P5 | Condition features, five-model ablation, generator ceiling | features done; models in progress |
-| P6 | Planner UI (Tomorrow, Crew Plan, Circuit Condition, AMI Alerts), top navigation | in progress |
-| P7 | Docs, CI, fast-forward `main` | pending |
+| P4 | Time-varying synthetic condition layer, wired into singles and AMI | code done (a53fbc6); calibration runs after train-county |
+| P5 | Condition features, five-model ablation, generator ceiling | code done (a53fbc6); training pending |
+| P6 | Planner UI (Tomorrow, Storm Outlook, Crew Plan, Circuit Condition, AMI Alerts, About), top navigation | code done (a53fbc6); app tables pending |
+| P7 | Docs, CI, fast-forward `main` | README, CLAUDE.md, plan addendum done; results pending |
 
-**Next step:** finish P5/P6 code, then run `build-targets → train-county → synth → train-circuit
-→ perf-report → app-data` in the background once the weather download completes.
+**Next step:** when the NBS download finishes, a background chain runs `train-county` then
+`synth` (logs `logs/train_county.log`, `logs/synth.log`). Then check calibration (every
+county-year within ±10%), run `train-circuit → perf-report → app-data`, review the pages in
+headless Chromium and fill in Results.
 
 ### Data sources per circuit field (Phase 2)
 
