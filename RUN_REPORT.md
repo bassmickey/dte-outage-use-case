@@ -95,20 +95,24 @@ Network smoke tests (`pytest -m network`): 5 of 5 passed.
 
 - 1,155 circuits in DTE's 13 counties (counts from EAGLE-I modeled customers x DTE share),
   all with AMI (the M5_cov50 run masks half).
-- 307,886 synthetic singles 2019–2025, 30% hidden behind a larger outage.
-- Calibration: all 91 county-years within ±10% of the EAGLE-I singles proxy after 7 iterations
-  (worst 8.8%). 2.95M AMI circuit-days, 237,914 incipient-fault circuit-days.
+- 306,030 synthetic singles 2019–2025, 28% hidden behind a larger outage.
+- Calibration: all 91 county-years within ±10% of the EAGLE-I singles proxy after 9 iterations
+  (worst 9.7%). 2.95M AMI circuit-days, 196,072 incipient-fault circuit-days.
 - **Coefficient change.** The first run (`b_incip` 1.4, incipient `base_daily_prob` 0.0008, full
   boost from an episode's first day) put only 2.3% of singles inside an incipient episode, and
-  M5 barely beat M4 (PR-AUC 0.263 vs 0.256). Raising the boost alone did not help: half of the
-  episode singles then fell on the episode's first two days, before any AMI window ending at D−2
-  could see the fault. The spec gives no values for these, so the generator now ramps the boost
-  over the first 3 days (`incipient_ramp_days`, a fault that worsens while the meters already
-  register it), with `b_incip` 2.0 and `base_daily_prob` 0.010: 23% of singles fall in an
-  episode, 13.5% after a detectable signature that the D−2 window can see. To keep calibration
-  converging, the expected singles of one circuit-day are capped at 30 (`max_daily_rate`), the
-  simulation replays the same random numbers each iteration, and offsets are updated inside a
-  per-cell bracket.
+  M5 barely beat M4 (PR-AUC 0.263 vs 0.256). The spec gives no values for these settings.
+  Raising the boost alone did not help: half of the episode singles then fell on the episode's
+  first two days, before any AMI window ending at D−2 could see the fault. The generator now
+  ramps the boost over the first 3 days (`incipient_ramp_days`: a fault that worsens while the
+  meters already register it), with `b_incip` 3.0 and `base_daily_prob` 0.010. 29% of singles
+  fall in an episode, 17% after a detectable signature that the D−2 window can see.
+- **Why the AMI gain stays modest.** The forecast for day D can only use meter data through
+  D−2, and an episode ends at its first single. A fault seen on D−2 must survive D−1 and then
+  fail on D, so a single on D after a signature on D−2 is capped at roughly 25% however strong
+  the fault. Measured: 16.5% against a 6.4% base rate. A 5-day ramp did no better (15.4%).
+- To keep calibration converging, the expected singles of one circuit-day are capped at 30
+  (`max_daily_rate`), the simulation replays the same random numbers each iteration, and
+  offsets are updated inside a per-cell bracket.
 
 ## Failed downloads
 

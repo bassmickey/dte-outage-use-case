@@ -33,7 +33,7 @@ singles:
   b_leaf: 0.60
   b_exp: 0.35
   b_health: -0.30
-  b_incip: 2.00 # an active incipient fault multiplies the single rate by e^2 (about 7x)
+  b_incip: 3.00 # at full strength an incipient fault multiplies the single rate by e^3 (about 20x)
   incipient_ramp_days: 3 # the boost grows from none on day 1 to full on day 4
   noise_sd: 0.3
   max_daily_rate: 30 # cap on the expected singles of one circuit in one day
@@ -44,7 +44,7 @@ singles:
 
 ami:
   incipient:
-    base_daily_prob: 0.010 # ~23% of singles fall in an episode, ~13% after a visible signature
+    base_daily_prob: 0.010 # ~29% of singles fall in an episode, ~17% after a visible signature
     health_coef: -0.6 # log-odds change per unit of health (worse health -> higher prob)
     duration_days: [3, 21]
   detectable_fraction: 0.70

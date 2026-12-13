@@ -115,8 +115,10 @@ All public; no accounts, keys or licenses.
 - **AMI uplift.** Designed into the synthetic data; it shows what the analysis would look like,
   not that AMI works. Its size follows from generator settings the spec leaves open: how often
   incipient faults start, how much they raise the single rate, and how fast (they ramp up over
-  3 days while the meters already show them). About 13% of synthetic singles follow a meter
-  signature that a forecast issued on D−1 can see; real systems may have far fewer.
+  3 days while the meters already show them). About 17% of synthetic singles follow a meter
+  signature that a forecast issued on D−1 can see; real systems may have far fewer. Because the
+  forecast only sees meter data through D−2 and a fault ends at its first outage, the per-day
+  gain from AMI is limited even in the synthetic world.
 - **Truck-roll cost.** The default cost per return trip is a placeholder, not DTE's real cost;
   the app lets you enter your own.
 
