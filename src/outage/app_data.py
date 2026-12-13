@@ -26,6 +26,7 @@ import pyarrow.parquet as pq
 
 from outage.config import Config
 from outage.contracts import APP_FILES, APP_GEOJSON, APP_METRICS, CONTRACTS, write_table
+from outage.models.explain import rephrase
 from outage.targets.events import top_events
 
 log = logging.getLogger(__name__)
@@ -360,6 +361,35 @@ def _county_hourly(cfg: Config) -> pd.DataFrame:
     return _finish(hourly, "app_county_hourly")
 
 
+DRIVER_COLS = ("driver_1", "driver_2", "driver_3")
+
+
+def rephrase_drivers(frame: pd.DataFrame) -> pd.DataFrame:
+    """Re-phrase stored ``"name = value"`` drivers, then drop repeats and close up the gaps.
+
+    Each distinct string is phrased once. Per row, a phrase already shown in an earlier driver
+    column is blanked, and non-empty drivers move left so ``driver_1`` is always filled first.
+    """
+    cols = [c for c in DRIVER_COLS if c in frame.columns]
+    if not cols or frame.empty:
+        return frame
+    out = frame.copy()
+    for col in cols:
+        values = out[col].fillna("").astype(str)
+        mapping = {v: rephrase(v) for v in values.unique()}
+        out[col] = values.map(mapping)
+    grid = out[cols].to_numpy(dtype=object)
+    for row in grid:
+        kept: list[str] = []
+        for text in row:
+            if text and text not in kept:
+                kept.append(text)
+        row[:] = kept + [""] * (len(cols) - len(kept))
+    for i, col in enumerate(cols):
+        out[col] = grid[:, i]
+    return out
+
+
 def _predictions(cfg: Config) -> pd.DataFrame | None:
     """Day-ahead (B) and perfect-information (A) predictions, one row per county-day."""
     path = _optional(cfg, "county_predictions.parquet")
@@ -374,6 +404,7 @@ def _predictions(cfg: Config) -> pd.DataFrame | None:
     perfect = preds.loc[preds["scenario"] == "A_perfect", [*PRED_KEY, "p_outage"]].rename(
         columns={"p_outage": "p_perfect"}
     )
+    day_ahead = rephrase_drivers(day_ahead)
     return day_ahead.merge(perfect, on=PRED_KEY, how="outer", validate="one_to_one")
 
 
@@ -459,7 +490,7 @@ def _circuit_risk(cfg: Config) -> pd.DataFrame:
     start, end = _test_span(cfg)
     preds = pd.read_parquet(cfg.processed / "circuit_predictions.parquet")
     preds["date"] = _naive_day(preds["date"])
-    preds = preds.loc[(preds["date"] >= start) & (preds["date"] < end)]
+    preds = rephrase_drivers(preds.loc[(preds["date"] >= start) & (preds["date"] < end)])
     days = _circuit_day(cfg, start, end, ["n_singles", "n_hidden_singles"])
     frame = preds.merge(days, on=["circuit_id", "date"], how="left", validate="many_to_one")
     for col in ("n_singles", "n_hidden_singles"):

@@ -30,7 +30,12 @@ SCENARIO_LABELS = {
     "C_two_day": "Two days ahead",
     "D_mismatch": "Obs-trained, fed forecast",
 }
-M2_METRICS = (("mae", "MAE (customer-hours)"), ("deviance", "Deviance"))
+M2_TARGETS = {"customer_hours": "Customer-hours", "singles_proxy": "Singles proxy"}
+M2_ROWS = {
+    **{k: SCENARIO_LABELS[k] for k in ("A_perfect", "B_day_ahead", "C_two_day")},
+    "climatology": "Climatology",
+}
+M2_COLUMNS = ("Target", "Scenario", "MAE", "Default MAE", "Deviance")
 CIRCUIT_MODELS = {"M4": "M4 · without AMI", "M5": "M5 · with AMI", "M5_cov50": "M5 · 50% AMI"}
 CIRCUIT_COLUMNS = ("Model", "PR-AUC", "Brier score", "Top 5% capture", "Hidden top 5% capture")
 
@@ -62,22 +67,33 @@ def tuning_table(m1: Mapping[str, Any] | None) -> pd.DataFrame:
     )
 
 
+def _deviance(block: Mapping[str, Any]) -> Any:
+    """The block's deviance, whatever its family (``tweedie_deviance``, ``poisson_deviance``)."""
+    return next((v for k, v in block.items() if k.endswith("deviance")), None)
+
+
 def m2_table(m2: Mapping[str, Any] | None) -> pd.DataFrame | None:
-    """Scenario by MAE and deviance for the customer-hours model; None when neither is present."""
-    present = [
-        (key, label)
-        for key, label in M2_METRICS
-        if any(key in _block(m2, scenario) for scenario in SCENARIO_LABELS)
-    ]
-    if not present:
-        return None
+    """Test-period MAE and deviance per M2 target and scenario; None when no MAE is recorded.
+
+    ``m2`` is ``county_metrics.json``'s block: ``{target: {scenario or "climatology": metrics}}``.
+    """
     rows = []
-    for scenario, label in SCENARIO_LABELS.items():
-        block = _block(m2, scenario)
-        rows.append(
-            {"Scenario": label, **{name: fmt_ratio(block.get(key), 2) for key, name in present}}
-        )
-    return pd.DataFrame(rows)
+    for target, target_label in M2_TARGETS.items():
+        by_scenario = _block(m2, target)
+        for key, label in M2_ROWS.items():
+            block = _block(by_scenario, key)
+            if block.get("mae") is None:
+                continue
+            rows.append(
+                {
+                    "Target": target_label,
+                    "Scenario": label,
+                    "MAE": fmt_ratio(block["mae"], 2),
+                    "Default MAE": fmt_ratio(_block(block, "default").get("mae"), 2),
+                    "Deviance": fmt_ratio(_deviance(block), 2),
+                }
+            )
+    return pd.DataFrame(rows, columns=list(M2_COLUMNS)) if rows else None
 
 
 def reliability_curves(m1: Mapping[str, Any] | None) -> dict[str, list[dict[str, Any]]]:

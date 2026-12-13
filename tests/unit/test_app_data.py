@@ -1020,3 +1020,29 @@ def test_flatten_circuit_metrics_lifts_models_block(given, expected) -> None:
     out = app_data.flatten_circuit_metrics(payload)
     # Assert
     assert out == expected
+
+
+def test_rephrase_drivers_rewrites_fallbacks_and_drops_repeats() -> None:
+    # Arrange
+    frame = pd.DataFrame(
+        {
+            "driver_1": ["doy_sin = 0.5", "52 mph gusts forecast", None],
+            "driver_2": ["doy_cos = -0.2", "leaf_on = 0", "customers = 3.42e+03"],
+            "driver_3": ["unknown_x = 4", "", ""],
+        }
+    )
+    # Act
+    out = app_data.rephrase_drivers(frame)
+    # Assert
+    assert out.iloc[0].tolist() == ["time of year", "unknown_x = 4", ""]
+    assert out.iloc[1].tolist() == ["52 mph gusts forecast", "", ""]
+    assert out.iloc[2].tolist() == ["3,420 customers in the county", "", ""]
+
+
+def test_rephrase_drivers_leaves_frames_without_drivers_alone() -> None:
+    # Arrange
+    frame = pd.DataFrame({"risk": [0.1]})
+    # Act
+    out = app_data.rephrase_drivers(frame)
+    # Assert
+    assert out is frame

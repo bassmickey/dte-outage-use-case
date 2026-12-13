@@ -1,0 +1,2651 @@
+{
+  "county": {
+    "rows": {
+      "train": 151557,
+      "test": 60652
+    },
+    "train_years": [
+      2019,
+      2020,
+      2021,
+      2022,
+      2023
+    ],
+    "test_years": [
+      2024,
+      2025
+    ],
+    "excluded_years_low_coverage": [
+      2018
+    ],
+    "m1": {
+      "A_perfect": {
+        "pr_auc": 0.4233088150495372,
+        "roc_auc": 0.761265198894,
+        "brier": 0.10767115888502983,
+        "base_rate": 0.1506463100969465,
+        "n": 60652,
+        "n_pos": 9137,
+        "reliability_bins": [
+          {
+            "bin_lower": 0.0,
+            "bin_upper": 0.1,
+            "mean_pred": 0.06252140785943236,
+            "obs_rate": 0.06283171778166216,
+            "count": 31465
+          },
+          {
+            "bin_lower": 0.1,
+            "bin_upper": 0.2,
+            "mean_pred": 0.13945691153810288,
+            "obs_rate": 0.1364301389904901,
+            "count": 13670
+          },
+          {
+            "bin_lower": 0.2,
+            "bin_upper": 0.3,
+            "mean_pred": 0.23089139527704566,
+            "obs_rate": 0.23151796060254926,
+            "count": 8630
+          },
+          {
+            "bin_lower": 0.3,
+            "bin_upper": 0.4,
+            "mean_pred": 0.3441571170416208,
+            "obs_rate": 0.3681592039800995,
+            "count": 3819
+          },
+          {
+            "bin_lower": 0.4,
+            "bin_upper": 0.5,
+            "mean_pred": 0.45451372097022114,
+            "obs_rate": 0.49389671361502346,
+            "count": 1065
+          },
+          {
+            "bin_lower": 0.5,
+            "bin_upper": 0.6,
+            "mean_pred": 0.5497058963369317,
+            "obs_rate": 0.583710407239819,
+            "count": 884
+          },
+          {
+            "bin_lower": 0.6,
+            "bin_upper": 0.7,
+            "mean_pred": 0.6598265496310899,
+            "obs_rate": 0.6693711967545639,
+            "count": 493
+          },
+          {
+            "bin_lower": 0.7,
+            "bin_upper": 0.8,
+            "mean_pred": 0.7498993739082644,
+            "obs_rate": 0.798469387755102,
+            "count": 392
+          },
+          {
+            "bin_lower": 0.8,
+            "bin_upper": 0.9,
+            "mean_pred": 0.8678739158232046,
+            "obs_rate": 0.839622641509434,
+            "count": 106
+          },
+          {
+            "bin_lower": 0.9,
+            "bin_upper": 1.0,
+            "mean_pred": 0.9335781785351889,
+            "obs_rate": 0.9140625,
+            "count": 128
+          }
+        ],
+        "tuned_pr_auc": 0.4233088150495372,
+        "default_pr_auc": 0.42415497605456504,
+        "cv_best": 0.42635443476563495,
+        "cv_default": 0.4254436901994228,
+        "num_boost_round": 314,
+        "n_features": 25
+      },
+      "B_day_ahead": {
+        "pr_auc": 0.3947795781007566,
+        "roc_auc": 0.7611086232285955,
+        "brier": 0.10973432141399427,
+        "base_rate": 0.1506463100969465,
+        "n": 60652,
+        "n_pos": 9137,
+        "reliability_bins": [
+          {
+            "bin_lower": 0.0,
+            "bin_upper": 0.1,
+            "mean_pred": 0.05825767686135824,
+            "obs_rate": 0.05399051986589078,
+            "count": 25949
+          },
+          {
+            "bin_lower": 0.1,
+            "bin_upper": 0.2,
+            "mean_pred": 0.1359064690949834,
+            "obs_rate": 0.12998318330200812,
+            "count": 20218
+          },
+          {
+            "bin_lower": 0.2,
+            "bin_upper": 0.3,
+            "mean_pred": 0.24535647406356695,
+            "obs_rate": 0.24347353154459753,
+            "count": 5516
+          },
+          {
+            "bin_lower": 0.3,
+            "bin_upper": 0.4,
+            "mean_pred": 0.35713969697681935,
+            "obs_rate": 0.3303869573757611,
+            "count": 5091
+          },
+          {
+            "bin_lower": 0.4,
+            "bin_upper": 0.5,
+            "mean_pred": 0.4402435506506668,
+            "obs_rate": 0.47150259067357514,
+            "count": 2316
+          },
+          {
+            "bin_lower": 0.5,
+            "bin_upper": 0.6,
+            "mean_pred": 0.5691634941353442,
+            "obs_rate": 0.5806805708013172,
+            "count": 911
+          },
+          {
+            "bin_lower": 0.6,
+            "bin_upper": 0.7,
+            "mean_pred": 0.66143057320401,
+            "obs_rate": 0.7046875,
+            "count": 640
+          },
+          {
+            "bin_lower": 0.7,
+            "bin_upper": 0.8,
+            "mean_pred": 0.7105252248891101,
+            "obs_rate": 1.0,
+            "count": 11
+          }
+        ],
+        "tuned_pr_auc": 0.3947795781007566,
+        "default_pr_auc": 0.4022688466983216,
+        "cv_best": 0.4063085068648018,
+        "cv_default": 0.39734954346106477,
+        "num_boost_round": 173,
+        "n_features": 26
+      },
+      "C_two_day": {
+        "pr_auc": 0.38298362062611774,
+        "roc_auc": 0.754898275372127,
+        "brier": 0.11084136833352237,
+        "base_rate": 0.1506463100969465,
+        "n": 60652,
+        "n_pos": 9137,
+        "reliability_bins": [
+          {
+            "bin_lower": 0.0,
+            "bin_upper": 0.1,
+            "mean_pred": 0.056869935700834325,
+            "obs_rate": 0.05331945889698231,
+            "count": 24025
+          },
+          {
+            "bin_lower": 0.1,
+            "bin_upper": 0.2,
+            "mean_pred": 0.1351424251293086,
+            "obs_rate": 0.12788748137108794,
+            "count": 21472
+          },
+          {
+            "bin_lower": 0.2,
+            "bin_upper": 0.3,
+            "mean_pred": 0.24967090688509389,
+            "obs_rate": 0.2296248382923674,
+            "count": 6184
+          },
+          {
+            "bin_lower": 0.3,
+            "bin_upper": 0.4,
+            "mean_pred": 0.3554775383555939,
+            "obs_rate": 0.33345474412675286,
+            "count": 5491
+          },
+          {
+            "bin_lower": 0.4,
+            "bin_upper": 0.5,
+            "mean_pred": 0.44205222983422227,
+            "obs_rate": 0.44837758112094395,
+            "count": 1695
+          },
+          {
+            "bin_lower": 0.5,
+            "bin_upper": 0.6,
+            "mean_pred": 0.5509502462174127,
+            "obs_rate": 0.5445255474452555,
+            "count": 685
+          },
+          {
+            "bin_lower": 0.6,
+            "bin_upper": 0.7,
+            "mean_pred": 0.6282032956203493,
+            "obs_rate": 0.6385026737967915,
+            "count": 935
+          },
+          {
+            "bin_lower": 0.7,
+            "bin_upper": 0.8,
+            "mean_pred": 0.7174484135965842,
+            "obs_rate": 0.7804878048780488,
+            "count": 164
+          },
+          {
+            "bin_lower": 0.8,
+            "bin_upper": 0.9,
+            "mean_pred": 0.8279569892473119,
+            "obs_rate": 1.0,
+            "count": 1
+          }
+        ],
+        "tuned_pr_auc": 0.38298362062611774,
+        "default_pr_auc": 0.3837034031803772,
+        "cv_best": 0.3976014005012896,
+        "cv_default": 0.3874205807485174,
+        "num_boost_round": 115,
+        "n_features": 26
+      },
+      "D_mismatch": {
+        "pr_auc": 0.39003786009708546,
+        "roc_auc": 0.7532784356446853,
+        "brier": 0.11102287843599146,
+        "base_rate": 0.1506463100969465,
+        "n": 60652,
+        "n_pos": 9137,
+        "reliability_bins": [
+          {
+            "bin_lower": 0.0,
+            "bin_upper": 0.1,
+            "mean_pred": 0.059158020498430414,
+            "obs_rate": 0.058490002984183824,
+            "count": 26808
+          },
+          {
+            "bin_lower": 0.1,
+            "bin_upper": 0.2,
+            "mean_pred": 0.13347303394155127,
+            "obs_rate": 0.13142735225090676,
+            "count": 18748
+          },
+          {
+            "bin_lower": 0.2,
+            "bin_upper": 0.3,
+            "mean_pred": 0.23400193934855804,
+            "obs_rate": 0.2557647556589803,
+            "count": 9454
+          },
+          {
+            "bin_lower": 0.3,
+            "bin_upper": 0.4,
+            "mean_pred": 0.34082205133193777,
+            "obs_rate": 0.3992932862190813,
+            "count": 3396
+          },
+          {
+            "bin_lower": 0.4,
+            "bin_upper": 0.5,
+            "mean_pred": 0.43424778005606524,
+            "obs_rate": 0.5220883534136547,
+            "count": 1494
+          },
+          {
+            "bin_lower": 0.5,
+            "bin_upper": 0.6,
+            "mean_pred": 0.5740212857909667,
+            "obs_rate": 0.6682692307692307,
+            "count": 416
+          },
+          {
+            "bin_lower": 0.6,
+            "bin_upper": 0.7,
+            "mean_pred": 0.6572769953051641,
+            "obs_rate": 0.7605633802816901,
+            "count": 142
+          },
+          {
+            "bin_lower": 0.7,
+            "bin_upper": 0.8,
+            "mean_pred": 0.7218898037049113,
+            "obs_rate": 0.8333333333333334,
+            "count": 132
+          },
+          {
+            "bin_lower": 0.8,
+            "bin_upper": 0.9,
+            "mean_pred": 0.8190115627828892,
+            "obs_rate": 0.8484848484848485,
+            "count": 33
+          },
+          {
+            "bin_lower": 0.9,
+            "bin_upper": 1.0,
+            "mean_pred": 0.926756756756757,
+            "obs_rate": 0.9310344827586207,
+            "count": 29
+          }
+        ],
+        "tuned_pr_auc": 0.39003786009708546,
+        "default_pr_auc": 0.396532294613947,
+        "cv_best": 0.4257886739952314,
+        "cv_default": 0.4239819150961615,
+        "num_boost_round": 376,
+        "n_features": 22
+      },
+      "baselines": {
+        "climatology": {
+          "pr_auc": 0.23547054404271467,
+          "roc_auc": 0.6220901985585899,
+          "brier": 0.1251642675019314,
+          "base_rate": 0.1506463100969465,
+          "n": 60652,
+          "n_pos": 9137,
+          "reliability_bins": [
+            {
+              "bin_lower": 0.0,
+              "bin_upper": 0.1,
+              "mean_pred": 0.06476122025111604,
+              "obs_rate": 0.09732237406081387,
+              "count": 19831
+            },
+            {
+              "bin_lower": 0.1,
+              "bin_upper": 0.2,
+              "mean_pred": 0.14635587079095816,
+              "obs_rate": 0.1447071403112748,
+              "count": 25251
+            },
+            {
+              "bin_lower": 0.2,
+              "bin_upper": 0.3,
+              "mean_pred": 0.23497327703896947,
+              "obs_rate": 0.2012397045087883,
+              "count": 11777
+            },
+            {
+              "bin_lower": 0.3,
+              "bin_upper": 0.4,
+              "mean_pred": 0.3377080345246077,
+              "obs_rate": 0.2536896689270044,
+              "count": 2507
+            },
+            {
+              "bin_lower": 0.4,
+              "bin_upper": 0.5,
+              "mean_pred": 0.4336683417085427,
+              "obs_rate": 0.3793969849246231,
+              "count": 796
+            },
+            {
+              "bin_lower": 0.5,
+              "bin_upper": 0.6,
+              "mean_pred": 0.5543478260869565,
+              "obs_rate": 0.45652173913043476,
+              "count": 368
+            },
+            {
+              "bin_lower": 0.6,
+              "bin_upper": 0.7,
+              "mean_pred": 0.6459016393442621,
+              "obs_rate": 0.6311475409836066,
+              "count": 122
+            }
+          ]
+        },
+        "persistence": {
+          "pr_auc": 0.22738524158964257,
+          "roc_auc": 0.624473733178125,
+          "brier": 0.19178262876739433,
+          "base_rate": 0.1506463100969465,
+          "n": 60652,
+          "n_pos": 9137,
+          "reliability_bins": [
+            {
+              "bin_lower": 0.0,
+              "bin_upper": 0.1,
+              "mean_pred": 0.0,
+              "obs_rate": 0.11316948264825125,
+              "count": 51551
+            },
+            {
+              "bin_lower": 0.9,
+              "bin_upper": 1.0,
+              "mean_pred": 1.0,
+              "obs_rate": 0.36292715086254257,
+              "count": 9101
+            }
+          ]
+        }
+      }
+    },
+    "skill_retained": {
+      "baseline": "climatology",
+      "pr_auc": 0.8481180816035918,
+      "brier": 0.8820585537912319,
+      "two_day_pr_auc": 0.7853196038950188
+    },
+    "m2": {
+      "customer_hours": {
+        "A_perfect": {
+          "mae": 2445.6734987839086,
+          "rmse": 17731.998640736456,
+          "tweedie_deviance": 137.97587460682826,
+          "n": 60652,
+          "default": {
+            "mae": 2339.176378034417,
+            "rmse": 17721.282828268108,
+            "tweedie_deviance": 141.45976437229493,
+            "n": 60652
+          },
+          "cv_best": 196.74131413093718,
+          "cv_default": 206.70984017176303
+        },
+        "B_day_ahead": {
+          "mae": 2460.7359489679534,
+          "rmse": 17784.61462461521,
+          "tweedie_deviance": 138.82536576248336,
+          "n": 60652,
+          "default": {
+            "mae": 2348.8753307760844,
+            "rmse": 17876.665505875942,
+            "tweedie_deviance": 140.6831379576798,
+            "n": 60652
+          },
+          "cv_best": 181.68965629067512,
+          "cv_default": 191.27388827627638
+        },
+        "C_two_day": {
+          "mae": 2562.8804792682845,
+          "rmse": 17962.434739054665,
+          "tweedie_deviance": 133.74127445050348,
+          "n": 60652,
+          "default": {
+            "mae": 2393.024751196898,
+            "rmse": 17900.839486132165,
+            "tweedie_deviance": 138.45195095753624,
+            "n": 60652
+          },
+          "cv_best": 184.685208424194,
+          "cv_default": 196.16506970089412
+        },
+        "climatology": {
+          "mae": 3902.345252018413,
+          "rmse": 21003.563801972166,
+          "tweedie_deviance": 241.5022366492555,
+          "n": 60652
+        }
+      },
+      "singles_proxy": {
+        "A_perfect": {
+          "mae": 2.1681766537548914,
+          "rmse": 3.608900413774422,
+          "poisson_deviance": 2.3886531086011527,
+          "n": 60652,
+          "default": {
+            "mae": 2.176501246195683,
+            "rmse": 3.6213133090739635,
+            "poisson_deviance": 2.4075917794110664,
+            "n": 60652
+          },
+          "cv_best": 2.145345143545739,
+          "cv_default": 2.1668551303754904
+        },
+        "B_day_ahead": {
+          "mae": 2.175111355451023,
+          "rmse": 3.6021435228644294,
+          "poisson_deviance": 2.3517773014110657,
+          "n": 60652,
+          "default": {
+            "mae": 2.1929759891641356,
+            "rmse": 3.6218022949987367,
+            "poisson_deviance": 2.381222796230616,
+            "n": 60652
+          },
+          "cv_best": 2.2252522331913553,
+          "cv_default": 2.260168866489801
+        },
+        "C_two_day": {
+          "mae": 2.2145779644860917,
+          "rmse": 3.6298694973655943,
+          "poisson_deviance": 2.3995228271115066,
+          "n": 60652,
+          "default": {
+            "mae": 2.2246047974215144,
+            "rmse": 3.6464277950921993,
+            "poisson_deviance": 2.418783560780835,
+            "n": 60652
+          },
+          "cv_best": 2.2947273810305195,
+          "cv_default": 2.309731791676002
+        },
+        "climatology": {
+          "mae": 2.469971257881241,
+          "rmse": 4.051088188670224,
+          "poisson_deviance": 3.1396052283037035,
+          "n": 60652
+        }
+      }
+    },
+    "shap_top": {
+      "A_perfect": [
+        {
+          "feature": "outage_days_365d",
+          "mean_abs_shap": 0.30020116397322
+        },
+        {
+          "feature": "obs_gust_max_mph",
+          "mean_abs_shap": 0.26125336742278693
+        },
+        {
+          "feature": "obs_temp_min_c",
+          "mean_abs_shap": 0.20307486621089627
+        },
+        {
+          "feature": "obs_precip_in",
+          "mean_abs_shap": 0.15790601776762775
+        },
+        {
+          "feature": "singles_proxy_7d",
+          "mean_abs_shap": 0.15382418542028192
+        },
+        {
+          "feature": "customers",
+          "mean_abs_shap": 0.12826079066414092
+        },
+        {
+          "feature": "outage_days_7d",
+          "mean_abs_shap": 0.11564637977030798
+        },
+        {
+          "feature": "obs_gust40_hrs",
+          "mean_abs_shap": 0.09274823719002163
+        },
+        {
+          "feature": "obs_precip_max6h_in",
+          "mean_abs_shap": 0.09012133005814205
+        },
+        {
+          "feature": "doy_sin",
+          "mean_abs_shap": 0.08193855691099537
+        },
+        {
+          "feature": "doy_cos",
+          "mean_abs_shap": 0.06498783675181116
+        },
+        {
+          "feature": "customers_per_sqmi",
+          "mean_abs_shap": 0.05562332804257578
+        },
+        {
+          "feature": "singles_proxy_365d",
+          "mean_abs_shap": 0.051943377085100745
+        },
+        {
+          "feature": "obs_temp_max_c",
+          "mean_abs_shap": 0.04398474942146371
+        },
+        {
+          "feature": "obs_precip_7d_in",
+          "mean_abs_shap": 0.03871875457865141
+        },
+        {
+          "feature": "obs_precip_3d_in",
+          "mean_abs_shap": 0.03689059280877351
+        },
+        {
+          "feature": "land_area_sqmi",
+          "mean_abs_shap": 0.021186755595707155
+        },
+        {
+          "feature": "obs_gust50_hrs",
+          "mean_abs_shap": 0.011967325676659507
+        },
+        {
+          "feature": "obs_wind_max_mph",
+          "mean_abs_shap": 0.010703223684518997
+        },
+        {
+          "feature": "obs_snowdepth_in",
+          "mean_abs_shap": 0.00736358724966912
+        }
+      ],
+      "B_day_ahead": [
+        {
+          "feature": "outage_days_365d",
+          "mean_abs_shap": 0.289998165359725
+        },
+        {
+          "feature": "fc1_gust_max_mph",
+          "mean_abs_shap": 0.1931701959671174
+        },
+        {
+          "feature": "fc1_precip_max6h_in",
+          "mean_abs_shap": 0.17286755408654927
+        },
+        {
+          "feature": "singles_proxy_7d",
+          "mean_abs_shap": 0.1613451778733321
+        },
+        {
+          "feature": "fc1_precip_in",
+          "mean_abs_shap": 0.1276455509318064
+        },
+        {
+          "feature": "fc1_thunder_max",
+          "mean_abs_shap": 0.12320513952155564
+        },
+        {
+          "feature": "customers",
+          "mean_abs_shap": 0.10880671173375035
+        },
+        {
+          "feature": "fc1_temp_min_c",
+          "mean_abs_shap": 0.10856486438324836
+        },
+        {
+          "feature": "outage_days_7d",
+          "mean_abs_shap": 0.10328114436478558
+        },
+        {
+          "feature": "fc1_temp_max_c",
+          "mean_abs_shap": 0.09046728280325488
+        },
+        {
+          "feature": "doy_sin",
+          "mean_abs_shap": 0.08810614010862325
+        },
+        {
+          "feature": "fc1_wind_max_mph",
+          "mean_abs_shap": 0.07867928344205649
+        },
+        {
+          "feature": "singles_proxy_365d",
+          "mean_abs_shap": 0.06573792384669327
+        },
+        {
+          "feature": "customers_per_sqmi",
+          "mean_abs_shap": 0.05542913397756891
+        },
+        {
+          "feature": "doy_cos",
+          "mean_abs_shap": 0.04794755661003855
+        },
+        {
+          "feature": "obs_precip_3d_in",
+          "mean_abs_shap": 0.046084519578954174
+        },
+        {
+          "feature": "land_area_sqmi",
+          "mean_abs_shap": 0.03438439167546488
+        },
+        {
+          "feature": "obs_precip_7d_in",
+          "mean_abs_shap": 0.021903638439843692
+        },
+        {
+          "feature": "fc1_snow_in",
+          "mean_abs_shap": 0.017767510131908602
+        },
+        {
+          "feature": "fc1_pzr_max",
+          "mean_abs_shap": 0.010503655884613642
+        }
+      ],
+      "C_two_day": [
+        {
+          "feature": "outage_days_365d",
+          "mean_abs_shap": 0.20949855650848564
+        },
+        {
+          "feature": "fc2_gust_max_mph",
+          "mean_abs_shap": 0.19249830902052165
+        },
+        {
+          "feature": "fc2_thunder_max",
+          "mean_abs_shap": 0.1436515002660585
+        },
+        {
+          "feature": "singles_proxy_7d",
+          "mean_abs_shap": 0.1344730694110634
+        },
+        {
+          "feature": "fc2_precip_max6h_in",
+          "mean_abs_shap": 0.13340305268099215
+        },
+        {
+          "feature": "customers",
+          "mean_abs_shap": 0.1251437623964588
+        },
+        {
+          "feature": "fc2_precip_in",
+          "mean_abs_shap": 0.10808833537653385
+        },
+        {
+          "feature": "outage_days_7d",
+          "mean_abs_shap": 0.10639492165857264
+        },
+        {
+          "feature": "fc2_temp_min_c",
+          "mean_abs_shap": 0.10203663100670525
+        },
+        {
+          "feature": "singles_proxy_365d",
+          "mean_abs_shap": 0.09225118809999289
+        },
+        {
+          "feature": "fc2_temp_max_c",
+          "mean_abs_shap": 0.09112855105572451
+        },
+        {
+          "feature": "doy_sin",
+          "mean_abs_shap": 0.08421301271858582
+        },
+        {
+          "feature": "fc2_wind_max_mph",
+          "mean_abs_shap": 0.06665163458319062
+        },
+        {
+          "feature": "customers_per_sqmi",
+          "mean_abs_shap": 0.05334762711299112
+        },
+        {
+          "feature": "doy_cos",
+          "mean_abs_shap": 0.040298293942826115
+        },
+        {
+          "feature": "land_area_sqmi",
+          "mean_abs_shap": 0.03906982751773344
+        },
+        {
+          "feature": "obs_precip_3d_in",
+          "mean_abs_shap": 0.03733149446613794
+        },
+        {
+          "feature": "obs_precip_7d_in",
+          "mean_abs_shap": 0.018699130373635953
+        },
+        {
+          "feature": "fc2_snow_in",
+          "mean_abs_shap": 0.011251430828110594
+        },
+        {
+          "feature": "leaf_on",
+          "mean_abs_shap": 0.007060430102206235
+        }
+      ],
+      "D_mismatch": [
+        {
+          "feature": "outage_days_365d",
+          "mean_abs_shap": 0.32789148257319156
+        },
+        {
+          "feature": "w_precip_in",
+          "mean_abs_shap": 0.2266185630661576
+        },
+        {
+          "feature": "w_temp_min_c",
+          "mean_abs_shap": 0.21777517895225762
+        },
+        {
+          "feature": "w_gust_max_mph",
+          "mean_abs_shap": 0.196768140379462
+        },
+        {
+          "feature": "singles_proxy_7d",
+          "mean_abs_shap": 0.17552226444340446
+        },
+        {
+          "feature": "customers",
+          "mean_abs_shap": 0.1414573729513209
+        },
+        {
+          "feature": "outage_days_7d",
+          "mean_abs_shap": 0.11057099896922588
+        },
+        {
+          "feature": "w_precip_max6h_in",
+          "mean_abs_shap": 0.10576288301150345
+        },
+        {
+          "feature": "doy_sin",
+          "mean_abs_shap": 0.07729990947307996
+        },
+        {
+          "feature": "doy_cos",
+          "mean_abs_shap": 0.05976053272167281
+        },
+        {
+          "feature": "w_gust40_hrs",
+          "mean_abs_shap": 0.05929201195818841
+        },
+        {
+          "feature": "singles_proxy_365d",
+          "mean_abs_shap": 0.056644564210952375
+        },
+        {
+          "feature": "w_temp_max_c",
+          "mean_abs_shap": 0.05319197446702064
+        },
+        {
+          "feature": "obs_precip_3d_in",
+          "mean_abs_shap": 0.045971439415126186
+        },
+        {
+          "feature": "obs_precip_7d_in",
+          "mean_abs_shap": 0.04586809833008962
+        },
+        {
+          "feature": "customers_per_sqmi",
+          "mean_abs_shap": 0.04076436880319946
+        },
+        {
+          "feature": "land_area_sqmi",
+          "mean_abs_shap": 0.031422789921898765
+        },
+        {
+          "feature": "w_wind_max_mph",
+          "mean_abs_shap": 0.013506071756099733
+        },
+        {
+          "feature": "w_gust50_hrs",
+          "mean_abs_shap": 0.007357673206092421
+        },
+        {
+          "feature": "w_cold_hrs",
+          "mean_abs_shap": 0.0035357745398750264
+        }
+      ]
+    },
+    "notes": "Real EAGLE-I and NOAA data. Same county-days for every scenario. Baseline for skill retained: climatology (county x month).",
+    "m3": {
+      "rows": {
+        "train": 17845,
+        "test": 7052
+      },
+      "tuned": {
+        "mae": 1.991144552564422,
+        "rmse": 10.678726800275966,
+        "n": 7052
+      },
+      "default": {
+        "mae": 1.992862067659679,
+        "rmse": 10.685291938781297,
+        "n": 7052
+      },
+      "baselines": {
+        "county_median": {
+          "mae": 2.2712705615428246,
+          "rmse": 11.562470585267118,
+          "n": 7052
+        },
+        "overall_median": {
+          "mae": 2.2712705615428246,
+          "rmse": 11.562470585267118,
+          "n": 7052
+        }
+      },
+      "cv_best": 2.084284570086107,
+      "cv_default": 2.1018592307332997,
+      "num_boost_round": 127,
+      "test_tail_hours_median": 0.0,
+      "shap_top": [
+        {
+          "feature": "peak_share",
+          "mean_abs_shap": 0.6177087533728569
+        },
+        {
+          "feature": "peak_customers_out",
+          "mean_abs_shap": 0.490104721240565
+        },
+        {
+          "feature": "hours_to_peak",
+          "mean_abs_shap": 0.23869435808317838
+        },
+        {
+          "feature": "w_gust_max_mph",
+          "mean_abs_shap": 0.2098971864662068
+        },
+        {
+          "feature": "w_gust50_hrs",
+          "mean_abs_shap": 0.10879527686712905
+        },
+        {
+          "feature": "w_precip_in",
+          "mean_abs_shap": 0.08449261101769222
+        },
+        {
+          "feature": "w_temp_max_c",
+          "mean_abs_shap": 0.06835701000342459
+        },
+        {
+          "feature": "doy_sin",
+          "mean_abs_shap": 0.06533393605001078
+        },
+        {
+          "feature": "w_gust40_hrs",
+          "mean_abs_shap": 0.05996843075168872
+        },
+        {
+          "feature": "w_precip_max6h_in",
+          "mean_abs_shap": 0.05552806983971837
+        },
+        {
+          "feature": "w_temp_min_c",
+          "mean_abs_shap": 0.04560627175358226
+        },
+        {
+          "feature": "singles_proxy_7d",
+          "mean_abs_shap": 0.032777760059513966
+        },
+        {
+          "feature": "singles_proxy_365d",
+          "mean_abs_shap": 0.030670763417931225
+        },
+        {
+          "feature": "w_wind_max_mph",
+          "mean_abs_shap": 0.023429770217542605
+        },
+        {
+          "feature": "customers",
+          "mean_abs_shap": 0.020429792590126797
+        }
+      ]
+    }
+  },
+  "circuit": {
+    "M4": {
+      "pr_auc": 0.24234601490737168,
+      "roc_auc": 0.7645712606560232,
+      "pr_auc_calibrated": 0.2384652136319762,
+      "brier": 0.057446231046843196,
+      "base_rate": 0.06746732519646337,
+      "n_test_rows": 844305,
+      "capture": {
+        "top_1pct": 0.05717626290993707,
+        "top_5pct": 0.18432123247630075,
+        "top_10pct": 0.28628251126216486
+      },
+      "capture_hidden": {
+        "top_1pct": 0.031059198301035307,
+        "top_5pct": 0.1294133262543138,
+        "top_10pct": 0.20374303159012477
+      },
+      "reliability": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "mean_pred": 0.036977052819128074,
+          "obs_rate": 0.042675375945804846,
+          "count": 725969
+        },
+        {
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "mean_pred": 0.13999446783015196,
+          "obs_rate": 0.16399073408419204,
+          "count": 87633
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.3,
+          "mean_pred": 0.23714965639929048,
+          "obs_rate": 0.3317175781964514,
+          "count": 21868
+        },
+        {
+          "bin_lower": 0.3,
+          "bin_upper": 0.4,
+          "mean_pred": 0.3304663481942094,
+          "obs_rate": 0.4677491434530016,
+          "count": 6713
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "mean_pred": 0.44698521310239864,
+          "obs_rate": 0.7109144542772862,
+          "count": 678
+        },
+        {
+          "bin_lower": 0.5,
+          "bin_upper": 0.6,
+          "mean_pred": 0.5483246127627285,
+          "obs_rate": 0.5090027700831025,
+          "count": 1444
+        }
+      ],
+      "tuned_pr_auc": 0.24234601490737168,
+      "default_pr_auc": 0.24682955025461495,
+      "top_features": [
+        {
+          "feature": "singles_365d",
+          "mean_abs_shap": 0.3204213629332281
+        },
+        {
+          "feature": "fc1_wind_max_mph",
+          "mean_abs_shap": 0.3096288043216919
+        },
+        {
+          "feature": "m2_customer_hours",
+          "mean_abs_shap": 0.1180230217125425
+        },
+        {
+          "feature": "fc1_thunder_max",
+          "mean_abs_shap": 0.10061995092741415
+        },
+        {
+          "feature": "fc1_gust_max_mph",
+          "mean_abs_shap": 0.08986378891271662
+        },
+        {
+          "feature": "m1_prob",
+          "mean_abs_shap": 0.08439681910956268
+        },
+        {
+          "feature": "singles_30d",
+          "mean_abs_shap": 0.07779527896886337
+        },
+        {
+          "feature": "fc1_precip_in",
+          "mean_abs_shap": 0.06553074321322988
+        },
+        {
+          "feature": "pole_age_yrs",
+          "mean_abs_shap": 0.057988247504134616
+        },
+        {
+          "feature": "fc1_precip_max6h_in",
+          "mean_abs_shap": 0.04860736884675529
+        },
+        {
+          "feature": "exposure",
+          "mean_abs_shap": 0.04212988098274263
+        },
+        {
+          "feature": "years_since_trim",
+          "mean_abs_shap": 0.03696807768983624
+        },
+        {
+          "feature": "fc1_temp_max_c",
+          "mean_abs_shap": 0.0346606731434743
+        },
+        {
+          "feature": "leaf_canopy",
+          "mean_abs_shap": 0.02420471172043591
+        },
+        {
+          "feature": "doy_sin",
+          "mean_abs_shap": 0.02125651082176143
+        },
+        {
+          "feature": "pct_overhead",
+          "mean_abs_shap": 0.01918749817933017
+        },
+        {
+          "feature": "doy_cos",
+          "mean_abs_shap": 0.01591737037553209
+        },
+        {
+          "feature": "length_mi",
+          "mean_abs_shap": 0.01493022225584279
+        },
+        {
+          "feature": "fc1_temp_min_c",
+          "mean_abs_shap": 0.01492998371415853
+        },
+        {
+          "feature": "rural",
+          "mean_abs_shap": 0.01470868274761428
+        }
+      ],
+      "tune_best_cv": 0.5637136391142646,
+      "tune_default_cv": 0.5594939024016076,
+      "best_params_file": "m4_best_params.json",
+      "num_boost_round": 172,
+      "default_num_boost_round": 162,
+      "cv_pr_auc_full": 0.2489264996351929,
+      "default_cv_pr_auc_full": 0.2505829438717238,
+      "n_features": 31
+    },
+    "M5": {
+      "pr_auc": 0.2557073246200889,
+      "roc_auc": 0.7800748927174057,
+      "pr_auc_calibrated": 0.251881746883052,
+      "brier": 0.05703468957780566,
+      "base_rate": 0.06746732519646337,
+      "n_test_rows": 844305,
+      "capture": {
+        "top_1pct": 0.06037437384655945,
+        "top_5pct": 0.20941322115109068,
+        "top_10pct": 0.3366842811128051
+      },
+      "capture_hidden": {
+        "top_1pct": 0.03504114680116804,
+        "top_5pct": 0.1483939474382798,
+        "top_10pct": 0.24449163790814973
+      },
+      "reliability": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "mean_pred": 0.03299831458342797,
+          "obs_rate": 0.038307564488502185,
+          "count": 702916
+        },
+        {
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "mean_pred": 0.13130439608991157,
+          "obs_rate": 0.15761230744814864,
+          "count": 100817
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.3,
+          "mean_pred": 0.23759750291232776,
+          "obs_rate": 0.3083993851903198,
+          "count": 33181
+        },
+        {
+          "bin_lower": 0.3,
+          "bin_upper": 0.4,
+          "mean_pred": 0.3376320010462664,
+          "obs_rate": 0.500195771339076,
+          "count": 5108
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "mean_pred": 0.4195369655013906,
+          "obs_rate": 0.6702898550724637,
+          "count": 276
+        },
+        {
+          "bin_lower": 0.5,
+          "bin_upper": 0.6,
+          "mean_pred": 0.5489093286261497,
+          "obs_rate": 0.7182080924855492,
+          "count": 692
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.7,
+          "mean_pred": 0.6076666758791055,
+          "obs_rate": 0.7653061224489796,
+          "count": 294
+        },
+        {
+          "bin_lower": 0.7,
+          "bin_upper": 0.8,
+          "mean_pred": 0.7021276595744678,
+          "obs_rate": 0.686046511627907,
+          "count": 86
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "mean_pred": 0.8192247062969371,
+          "obs_rate": 0.477088948787062,
+          "count": 371
+        },
+        {
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "mean_pred": 0.9467604195364624,
+          "obs_rate": 0.38120567375886527,
+          "count": 564
+        }
+      ],
+      "tuned_pr_auc": 0.2557073246200889,
+      "default_pr_auc": 0.25801992826434866,
+      "top_features": [
+        {
+          "feature": "singles_365d",
+          "mean_abs_shap": 0.33999466352626384
+        },
+        {
+          "feature": "fc1_wind_max_mph",
+          "mean_abs_shap": 0.3335233417216778
+        },
+        {
+          "feature": "m2_customer_hours",
+          "mean_abs_shap": 0.13136307677934006
+        },
+        {
+          "feature": "fc1_thunder_max",
+          "mean_abs_shap": 0.1093411935475187
+        },
+        {
+          "feature": "m1_prob",
+          "mean_abs_shap": 0.0928003082295147
+        },
+        {
+          "feature": "fc1_gust_max_mph",
+          "mean_abs_shap": 0.09051214076306408
+        },
+        {
+          "feature": "singles_30d",
+          "mean_abs_shap": 0.08787781947994462
+        },
+        {
+          "feature": "fc1_precip_max6h_in",
+          "mean_abs_shap": 0.06332175400853046
+        },
+        {
+          "feature": "incipient_signature_count_slope_7d",
+          "mean_abs_shap": 0.05566019763392484
+        },
+        {
+          "feature": "incipient_signature_count_3d",
+          "mean_abs_shap": 0.05449397840272932
+        },
+        {
+          "feature": "pole_age_yrs",
+          "mean_abs_shap": 0.05447845886215363
+        },
+        {
+          "feature": "fc1_precip_in",
+          "mean_abs_shap": 0.054372333107989515
+        },
+        {
+          "feature": "voltage_std_pu_7d",
+          "mean_abs_shap": 0.0490636245791262
+        },
+        {
+          "feature": "exposure",
+          "mean_abs_shap": 0.048072788366733184
+        },
+        {
+          "feature": "years_since_trim",
+          "mean_abs_shap": 0.039707614394412526
+        },
+        {
+          "feature": "fc1_temp_max_c",
+          "mean_abs_shap": 0.03854652536802193
+        },
+        {
+          "feature": "sag_count_slope_7d",
+          "mean_abs_shap": 0.03495643053997284
+        },
+        {
+          "feature": "momentary_count_3d",
+          "mean_abs_shap": 0.03286674290341209
+        },
+        {
+          "feature": "doy_sin",
+          "mean_abs_shap": 0.030285485277782444
+        },
+        {
+          "feature": "pct_overhead",
+          "mean_abs_shap": 0.030006141878249917
+        }
+      ],
+      "tune_best_cv": 0.5851184143086766,
+      "tune_default_cv": 0.5791767921155719,
+      "best_params_file": "m5_best_params.json",
+      "num_boost_round": 169,
+      "default_num_boost_round": 177,
+      "cv_pr_auc_full": 0.2676026575150809,
+      "default_cv_pr_auc_full": 0.2632468098883304,
+      "n_features": 44
+    },
+    "M5_cov50": {
+      "pr_auc": 0.2484607499800906,
+      "roc_auc": 0.7726500033860704,
+      "pr_auc_calibrated": 0.2437696684606199,
+      "brier": 0.057451880094243325,
+      "base_rate": 0.06746732519646337,
+      "n_test_rows": 844305,
+      "capture": {
+        "top_1pct": 0.05964075700088263,
+        "top_5pct": 0.19623104345533535,
+        "top_10pct": 0.31020529808915737
+      },
+      "capture_hidden": {
+        "top_1pct": 0.02920095566764003,
+        "top_5pct": 0.1402309530130077,
+        "top_10pct": 0.22265728696575524
+      },
+      "reliability": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "mean_pred": 0.035809231639296536,
+          "obs_rate": 0.040777480976129064,
+          "count": 717651
+        },
+        {
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "mean_pred": 0.13644147905743748,
+          "obs_rate": 0.16664889078498293,
+          "count": 93760
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.3,
+          "mean_pred": 0.23488928401912582,
+          "obs_rate": 0.31626568819580536,
+          "count": 23983
+        },
+        {
+          "bin_lower": 0.3,
+          "bin_upper": 0.4,
+          "mean_pred": 0.32575487719014923,
+          "obs_rate": 0.47500375319021165,
+          "count": 6661
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "mean_pred": 0.44966491664364,
+          "obs_rate": 0.5444444444444444,
+          "count": 90
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.7,
+          "mean_pred": 0.6280975016269135,
+          "obs_rate": 0.45454545454545453,
+          "count": 66
+        },
+        {
+          "bin_lower": 0.7,
+          "bin_upper": 0.8,
+          "mean_pred": 0.7139706147767854,
+          "obs_rate": 0.7407407407407407,
+          "count": 783
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "mean_pred": 0.811161447634011,
+          "obs_rate": 0.75,
+          "count": 280
+        },
+        {
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "mean_pred": 0.9748023987235374,
+          "obs_rate": 0.4422890397672163,
+          "count": 1031
+        }
+      ],
+      "tuned_pr_auc": 0.2484607499800906,
+      "default_pr_auc": 0.2509423359754153,
+      "top_features": [
+        {
+          "feature": "singles_365d",
+          "mean_abs_shap": 0.3480318996216543
+        },
+        {
+          "feature": "fc1_wind_max_mph",
+          "mean_abs_shap": 0.31883841679583164
+        },
+        {
+          "feature": "m2_customer_hours",
+          "mean_abs_shap": 0.11174997651243496
+        },
+        {
+          "feature": "fc1_thunder_max",
+          "mean_abs_shap": 0.10330804688800933
+        },
+        {
+          "feature": "fc1_gust_max_mph",
+          "mean_abs_shap": 0.09082486901572151
+        },
+        {
+          "feature": "singles_30d",
+          "mean_abs_shap": 0.0843260994036415
+        },
+        {
+          "feature": "fc1_precip_max6h_in",
+          "mean_abs_shap": 0.06694202878673215
+        },
+        {
+          "feature": "fc1_precip_in",
+          "mean_abs_shap": 0.05976294106320475
+        },
+        {
+          "feature": "m1_prob",
+          "mean_abs_shap": 0.057767862497955354
+        },
+        {
+          "feature": "pole_age_yrs",
+          "mean_abs_shap": 0.05176622831005652
+        },
+        {
+          "feature": "voltage_std_pu_7d",
+          "mean_abs_shap": 0.043420913873923765
+        },
+        {
+          "feature": "exposure",
+          "mean_abs_shap": 0.040120487915114154
+        },
+        {
+          "feature": "fc1_temp_max_c",
+          "mean_abs_shap": 0.03551943348936694
+        },
+        {
+          "feature": "years_since_trim",
+          "mean_abs_shap": 0.033898598362436534
+        },
+        {
+          "feature": "incipient_signature_count_slope_7d",
+          "mean_abs_shap": 0.03054917611508892
+        },
+        {
+          "feature": "momentary_count_3d",
+          "mean_abs_shap": 0.026763202973533348
+        },
+        {
+          "feature": "pct_overhead",
+          "mean_abs_shap": 0.026255339580732843
+        },
+        {
+          "feature": "leaf_canopy",
+          "mean_abs_shap": 0.025837017424390415
+        },
+        {
+          "feature": "doy_sin",
+          "mean_abs_shap": 0.02519198308199946
+        },
+        {
+          "feature": "doy_cos",
+          "mean_abs_shap": 0.022565903817006194
+        }
+      ],
+      "best_params_file": "m5_best_params.json",
+      "num_boost_round": 107,
+      "default_num_boost_round": 125,
+      "cv_pr_auc_full": 0.2585378241260213,
+      "default_cv_pr_auc_full": 0.2563941260659211,
+      "n_features": 44
+    },
+    "ami_uplift": {
+      "pr_auc_delta": 0.013361309712717206,
+      "capture_top_5pct_delta": 0.025091988674789928
+    },
+    "notes": "synthetic circuit layer; AMI uplift is built into the generator"
+  },
+  "sweep": {
+    "M4": {
+      "scenario": "B_day_ahead",
+      "n_days": 731,
+      "singles": 87239,
+      "captured": 24192,
+      "hidden_singles": 15068,
+      "hidden_captured": 10114,
+      "coverage_all": 0.2773071676658375,
+      "coverage_hidden": 0.6712237855057075,
+      "avg_circuits_swept": 24.316005471956224,
+      "days_with_work": 275,
+      "thresholds": {
+        "risk_threshold": 0.2,
+        "radius_miles": 5.0,
+        "storm_threshold": 0.2
+      }
+    },
+    "M5": {
+      "scenario": "B_day_ahead",
+      "n_days": 731,
+      "singles": 87239,
+      "captured": 25557,
+      "hidden_singles": 15068,
+      "hidden_captured": 9574,
+      "coverage_all": 0.29295383945253844,
+      "coverage_hidden": 0.6353862490045129,
+      "avg_circuits_swept": 28.59781121751026,
+      "days_with_work": 275,
+      "thresholds": {
+        "risk_threshold": 0.2,
+        "radius_miles": 5.0,
+        "storm_threshold": 0.2
+      }
+    },
+    "M5_cov50": {
+      "scenario": "B_day_ahead",
+      "n_days": 731,
+      "singles": 87239,
+      "captured": 22734,
+      "hidden_singles": 15068,
+      "hidden_captured": 8393,
+      "coverage_all": 0.2605944589002625,
+      "coverage_hidden": 0.5570082293602336,
+      "avg_circuits_swept": 24.053351573187413,
+      "days_with_work": 275,
+      "thresholds": {
+        "risk_threshold": 0.2,
+        "radius_miles": 5.0,
+        "storm_threshold": 0.2
+      }
+    }
+  },
+  "tail": {
+    "rows": {
+      "train": 17845,
+      "test": 7052
+    },
+    "tuned": {
+      "mae": 1.991144552564422,
+      "rmse": 10.678726800275966,
+      "n": 7052
+    },
+    "default": {
+      "mae": 1.992862067659679,
+      "rmse": 10.685291938781297,
+      "n": 7052
+    },
+    "baselines": {
+      "county_median": {
+        "mae": 2.2712705615428246,
+        "rmse": 11.562470585267118,
+        "n": 7052
+      },
+      "overall_median": {
+        "mae": 2.2712705615428246,
+        "rmse": 11.562470585267118,
+        "n": 7052
+      }
+    },
+    "cv_best": 2.084284570086107,
+    "cv_default": 2.1018592307332997,
+    "num_boost_round": 127,
+    "test_tail_hours_median": 0.0,
+    "shap_top": [
+      {
+        "feature": "peak_share",
+        "mean_abs_shap": 0.6177087533728569
+      },
+      {
+        "feature": "peak_customers_out",
+        "mean_abs_shap": 0.490104721240565
+      },
+      {
+        "feature": "hours_to_peak",
+        "mean_abs_shap": 0.23869435808317838
+      },
+      {
+        "feature": "w_gust_max_mph",
+        "mean_abs_shap": 0.2098971864662068
+      },
+      {
+        "feature": "w_gust50_hrs",
+        "mean_abs_shap": 0.10879527686712905
+      },
+      {
+        "feature": "w_precip_in",
+        "mean_abs_shap": 0.08449261101769222
+      },
+      {
+        "feature": "w_temp_max_c",
+        "mean_abs_shap": 0.06835701000342459
+      },
+      {
+        "feature": "doy_sin",
+        "mean_abs_shap": 0.06533393605001078
+      },
+      {
+        "feature": "w_gust40_hrs",
+        "mean_abs_shap": 0.05996843075168872
+      },
+      {
+        "feature": "w_precip_max6h_in",
+        "mean_abs_shap": 0.05552806983971837
+      },
+      {
+        "feature": "w_temp_min_c",
+        "mean_abs_shap": 0.04560627175358226
+      },
+      {
+        "feature": "singles_proxy_7d",
+        "mean_abs_shap": 0.032777760059513966
+      },
+      {
+        "feature": "singles_proxy_365d",
+        "mean_abs_shap": 0.030670763417931225
+      },
+      {
+        "feature": "w_wind_max_mph",
+        "mean_abs_shap": 0.023429770217542605
+      },
+      {
+        "feature": "customers",
+        "mean_abs_shap": 0.020429792590126797
+      }
+    ]
+  },
+  "synthetic_calibration": {
+    "passed": true,
+    "tolerance": 0.1,
+    "iterations": 9,
+    "best_iteration": 9,
+    "n_cells": 91,
+    "n_outside_tolerance": 0,
+    "max_abs_deviation": 0.09710550887021485,
+    "cells": [
+      {
+        "county_fips": "26063",
+        "year": 2019,
+        "target": 525.0,
+        "synthetic": 569.0,
+        "expected": 813.4049502699615,
+        "ratio": 1.0838095238095238,
+        "expected_ratio": 1.5493427624189744,
+        "offset": -1.4223507725799491,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26065",
+        "year": 2019,
+        "target": 868.5,
+        "synthetic": 843.0,
+        "expected": 851.679542552141,
+        "ratio": 0.9706390328151986,
+        "expected_ratio": 0.9806327490525515,
+        "offset": -4.845021147080279,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26087",
+        "year": 2019,
+        "target": 3061.0,
+        "synthetic": 2935.0,
+        "expected": 4973.804673333748,
+        "ratio": 0.9588369813786344,
+        "expected_ratio": 1.624895352281525,
+        "offset": -1.8288615192684607,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26091",
+        "year": 2019,
+        "target": 1163.0,
+        "synthetic": 1094.0,
+        "expected": 1866.376361435182,
+        "ratio": 0.94067067927773,
+        "expected_ratio": 1.604794807768858,
+        "offset": -2.885049151087314,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26093",
+        "year": 2019,
+        "target": 3654.0,
+        "synthetic": 3681.0,
+        "expected": 5115.329221756012,
+        "ratio": 1.0073891625615763,
+        "expected_ratio": 1.3999258953902605,
+        "offset": -3.03527090295226,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26099",
+        "year": 2019,
+        "target": 6863.0,
+        "synthetic": 6718.0,
+        "expected": 8209.36029641571,
+        "ratio": 0.9788722133177911,
+        "expected_ratio": 1.196176642345288,
+        "offset": -4.341936742899892,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26115",
+        "year": 2019,
+        "target": 3678.0,
+        "synthetic": 3723.0,
+        "expected": 7991.179443658154,
+        "ratio": 1.0122349102773247,
+        "expected_ratio": 2.172696966736855,
+        "offset": -1.9194087281766414,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26125",
+        "year": 2019,
+        "target": 8150.0,
+        "synthetic": 8281.0,
+        "expected": 10644.758728593337,
+        "ratio": 1.0160736196319018,
+        "expected_ratio": 1.306105365471575,
+        "offset": -4.741754654025663,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26147",
+        "year": 2019,
+        "target": 3324.0,
+        "synthetic": 3375.0,
+        "expected": 3349.728270218999,
+        "ratio": 1.0153429602888087,
+        "expected_ratio": 1.007740153495487,
+        "offset": -2.0331706901915183,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26151",
+        "year": 2019,
+        "target": 1811.0,
+        "synthetic": 1784.0,
+        "expected": 3122.1562890583577,
+        "ratio": 0.9850911098840419,
+        "expected_ratio": 1.7239957421636432,
+        "offset": -1.1162882470403253,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26157",
+        "year": 2019,
+        "target": 1257.0,
+        "synthetic": 1281.0,
+        "expected": 2986.85302173812,
+        "ratio": 1.0190930787589498,
+        "expected_ratio": 2.3761758327272235,
+        "offset": -1.7674065642441592,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26161",
+        "year": 2019,
+        "target": 5328.0,
+        "synthetic": 5475.0,
+        "expected": 10827.003619682919,
+        "ratio": 1.02759009009009,
+        "expected_ratio": 2.032095273964512,
+        "offset": -4.738263452952933,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26163",
+        "year": 2019,
+        "target": 8891.0,
+        "synthetic": 8880.0,
+        "expected": 13329.891116511715,
+        "ratio": 0.9987627938364638,
+        "expected_ratio": 1.4992566771467457,
+        "offset": -4.655118388649171,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26063",
+        "year": 2020,
+        "target": 512.0,
+        "synthetic": 521.0,
+        "expected": 529.8167490711205,
+        "ratio": 1.017578125,
+        "expected_ratio": 1.0347983380295322,
+        "offset": -1.3507109193891738,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26065",
+        "year": 2020,
+        "target": 1327.5,
+        "synthetic": 1269.0,
+        "expected": 1307.298616156335,
+        "ratio": 0.9559322033898305,
+        "expected_ratio": 0.984782385051853,
+        "offset": -3.7611116733578673,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26087",
+        "year": 2020,
+        "target": 2021.0,
+        "synthetic": 1913.0,
+        "expected": 1934.2795788748983,
+        "ratio": 0.946561108362197,
+        "expected_ratio": 0.9570903408584356,
+        "offset": -2.0785933662789575,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26091",
+        "year": 2020,
+        "target": 776.5,
+        "synthetic": 829.0,
+        "expected": 778.5643694377173,
+        "ratio": 1.0676110753380554,
+        "expected_ratio": 1.0026585569062683,
+        "offset": -3.003308057417847,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26093",
+        "year": 2020,
+        "target": 2812.0,
+        "synthetic": 2778.0,
+        "expected": 2973.5615992255207,
+        "ratio": 0.9879089615931721,
+        "expected_ratio": 1.057454338273656,
+        "offset": -2.8338396630128924,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26099",
+        "year": 2020,
+        "target": 5293.0,
+        "synthetic": 5295.0,
+        "expected": 6040.583125393047,
+        "ratio": 1.0003778575477045,
+        "expected_ratio": 1.1412399632331471,
+        "offset": -4.354962630675525,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26115",
+        "year": 2020,
+        "target": 2602.0,
+        "synthetic": 2544.0,
+        "expected": 2594.564825042848,
+        "ratio": 0.9777094542659492,
+        "expected_ratio": 0.9971425153892575,
+        "offset": -2.0423535127605463,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26125",
+        "year": 2020,
+        "target": 7087.0,
+        "synthetic": 6980.0,
+        "expected": 7735.932308053248,
+        "ratio": 0.9849019331169747,
+        "expected_ratio": 1.091566573734055,
+        "offset": -4.670618459212705,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26147",
+        "year": 2020,
+        "target": 2531.0,
+        "synthetic": 2527.0,
+        "expected": 2543.07452285099,
+        "ratio": 0.9984195969972343,
+        "expected_ratio": 1.004770653042667,
+        "offset": -2.266192501401135,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26151",
+        "year": 2020,
+        "target": 1058.0,
+        "synthetic": 1066.0,
+        "expected": 1189.6909246345756,
+        "ratio": 1.007561436672968,
+        "expected_ratio": 1.124471573378616,
+        "offset": -1.5792977417759821,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26157",
+        "year": 2020,
+        "target": 1039.0,
+        "synthetic": 1042.0,
+        "expected": 1123.1114145766867,
+        "ratio": 1.0028873917228105,
+        "expected_ratio": 1.080954200747533,
+        "offset": -1.7358624570280068,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26161",
+        "year": 2020,
+        "target": 3639.0,
+        "synthetic": 3484.0,
+        "expected": 3905.751185669007,
+        "ratio": 0.957405880736466,
+        "expected_ratio": 1.0733034310714502,
+        "offset": -4.423684134019881,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26163",
+        "year": 2020,
+        "target": 8159.0,
+        "synthetic": 8236.0,
+        "expected": 9137.642705697786,
+        "ratio": 1.0094374310577277,
+        "expected_ratio": 1.1199464034437783,
+        "offset": -4.386605668943703,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26063",
+        "year": 2021,
+        "target": 463.0,
+        "synthetic": 470.0,
+        "expected": 530.3274616866512,
+        "ratio": 1.0151187904967602,
+        "expected_ratio": 1.1454156839884475,
+        "offset": -1.6853496937360344,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26065",
+        "year": 2021,
+        "target": 1692.5,
+        "synthetic": 1654.0,
+        "expected": 1762.1597966929007,
+        "ratio": 0.9772525849335303,
+        "expected_ratio": 1.0411579300992029,
+        "offset": -3.425937601472182,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26087",
+        "year": 2021,
+        "target": 2027.0,
+        "synthetic": 2046.0,
+        "expected": 2089.2298281268877,
+        "ratio": 1.0093734583127776,
+        "expected_ratio": 1.0307004578820365,
+        "offset": -3.4969089647152938,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26091",
+        "year": 2021,
+        "target": 844.5,
+        "synthetic": 820.0,
+        "expected": 824.2559108558119,
+        "ratio": 0.9709887507400828,
+        "expected_ratio": 0.9760283136244072,
+        "offset": -2.556265563533674,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26093",
+        "year": 2021,
+        "target": 3008.0,
+        "synthetic": 3067.0,
+        "expected": 3030.178371332134,
+        "ratio": 1.0196143617021276,
+        "expected_ratio": 1.0073731287673318,
+        "offset": -2.89792078613301,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26099",
+        "year": 2021,
+        "target": 5513.0,
+        "synthetic": 5563.0,
+        "expected": 5783.089707189595,
+        "ratio": 1.0090694721567204,
+        "expected_ratio": 1.0489914215834564,
+        "offset": -3.9961538746647154,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26115",
+        "year": 2021,
+        "target": 2612.0,
+        "synthetic": 2597.0,
+        "expected": 2711.861191598148,
+        "ratio": 0.9942572741194488,
+        "expected_ratio": 1.038231696630225,
+        "offset": -2.101670903201386,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26125",
+        "year": 2021,
+        "target": 6897.0,
+        "synthetic": 7013.0,
+        "expected": 7243.976360517211,
+        "ratio": 1.0168189067710598,
+        "expected_ratio": 1.0503083022353503,
+        "offset": -4.477964269168377,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26147",
+        "year": 2021,
+        "target": 2569.0,
+        "synthetic": 2551.0,
+        "expected": 2591.921134813486,
+        "ratio": 0.9929933826391593,
+        "expected_ratio": 1.008922201173019,
+        "offset": -2.298265801501967,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26151",
+        "year": 2021,
+        "target": 1060.0,
+        "synthetic": 1082.0,
+        "expected": 1084.8089876603165,
+        "ratio": 1.0207547169811322,
+        "expected_ratio": 1.0234047053399211,
+        "offset": -1.8263064043517843,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26157",
+        "year": 2021,
+        "target": 1193.0,
+        "synthetic": 1174.0,
+        "expected": 1148.4001311630157,
+        "ratio": 0.9840737636211232,
+        "expected_ratio": 0.9626153656018572,
+        "offset": -1.6722156105278037,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26161",
+        "year": 2021,
+        "target": 3627.0,
+        "synthetic": 3666.0,
+        "expected": 4005.893952141925,
+        "ratio": 1.010752688172043,
+        "expected_ratio": 1.1044648337860286,
+        "offset": -4.0740817884575735,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26163",
+        "year": 2021,
+        "target": 8359.0,
+        "synthetic": 8619.0,
+        "expected": 9101.400311086712,
+        "ratio": 1.0311041990668741,
+        "expected_ratio": 1.0888144887051936,
+        "offset": -4.031479252047286,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26063",
+        "year": 2022,
+        "target": 523.0,
+        "synthetic": 561.0,
+        "expected": 540.986295929636,
+        "ratio": 1.0726577437858509,
+        "expected_ratio": 1.0343906231924205,
+        "offset": -1.7460227480819406,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26065",
+        "year": 2022,
+        "target": 1968.5,
+        "synthetic": 1924.0,
+        "expected": 2012.8705480948283,
+        "ratio": 0.9773939547879096,
+        "expected_ratio": 1.0225402835127397,
+        "offset": -3.3921713809757885,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26087",
+        "year": 2022,
+        "target": 2207.0,
+        "synthetic": 2262.0,
+        "expected": 2266.6517565862205,
+        "ratio": 1.0249207068418669,
+        "expected_ratio": 1.027028435245229,
+        "offset": -2.0832041773627745,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26091",
+        "year": 2022,
+        "target": 867.5,
+        "synthetic": 845.0,
+        "expected": 975.414547739307,
+        "ratio": 0.9740634005763689,
+        "expected_ratio": 1.124397173186521,
+        "offset": -3.3695377274011045,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26093",
+        "year": 2022,
+        "target": 2870.0,
+        "synthetic": 2830.0,
+        "expected": 2933.962835977634,
+        "ratio": 0.9860627177700348,
+        "expected_ratio": 1.0222867024312312,
+        "offset": -2.9508426322441372,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26099",
+        "year": 2022,
+        "target": 5568.0,
+        "synthetic": 5510.0,
+        "expected": 5775.912616179902,
+        "ratio": 0.9895833333333334,
+        "expected_ratio": 1.0373406279058732,
+        "offset": -4.234542596932467,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26115",
+        "year": 2022,
+        "target": 2620.0,
+        "synthetic": 2572.0,
+        "expected": 2532.3780096898604,
+        "ratio": 0.981679389312977,
+        "expected_ratio": 0.9665564922480383,
+        "offset": -2.0280252111996147,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26125",
+        "year": 2022,
+        "target": 7317.0,
+        "synthetic": 7410.0,
+        "expected": 8483.133835193283,
+        "ratio": 1.012710127101271,
+        "expected_ratio": 1.1593732178752607,
+        "offset": -4.74750541040569,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26147",
+        "year": 2022,
+        "target": 2477.0,
+        "synthetic": 2483.0,
+        "expected": 2498.647740168382,
+        "ratio": 1.0024222850222042,
+        "expected_ratio": 1.0087394994624068,
+        "offset": -2.351670958887095,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26151",
+        "year": 2022,
+        "target": 1047.0,
+        "synthetic": 1108.0,
+        "expected": 1018.8727028173464,
+        "ratio": 1.058261700095511,
+        "expected_ratio": 0.9731353417548676,
+        "offset": -1.837498366486142,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26157",
+        "year": 2022,
+        "target": 1142.0,
+        "synthetic": 1052.0,
+        "expected": 1098.9868366937299,
+        "ratio": 0.9211908931698775,
+        "expected_ratio": 0.9623352335321628,
+        "offset": -1.8285566337618986,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26161",
+        "year": 2022,
+        "target": 3534.0,
+        "synthetic": 3348.0,
+        "expected": 7389.776109636417,
+        "ratio": 0.9473684210526315,
+        "expected_ratio": 2.0910515307403554,
+        "offset": -5.418414748937682,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26163",
+        "year": 2022,
+        "target": 8255.0,
+        "synthetic": 8792.0,
+        "expected": 14063.664146074389,
+        "ratio": 1.0650514839491216,
+        "expected_ratio": 1.703654045557164,
+        "offset": -4.626883298299025,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26063",
+        "year": 2023,
+        "target": 506.5,
+        "synthetic": 492.0,
+        "expected": 502.28534915591615,
+        "ratio": 0.9713721618953604,
+        "expected_ratio": 0.9916788729633093,
+        "offset": -1.175829002803607,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26065",
+        "year": 2023,
+        "target": 1938.5,
+        "synthetic": 1841.0,
+        "expected": 1837.8045755615335,
+        "ratio": 0.9497033789012123,
+        "expected_ratio": 0.9480549783655061,
+        "offset": -3.1084900790322294,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26087",
+        "year": 2023,
+        "target": 2203.0,
+        "synthetic": 2164.0,
+        "expected": 2154.7278425607938,
+        "ratio": 0.982296867907399,
+        "expected_ratio": 0.9780879902681769,
+        "offset": -1.8923208711537396,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26091",
+        "year": 2023,
+        "target": 882.0,
+        "synthetic": 862.0,
+        "expected": 862.978688126011,
+        "ratio": 0.9773242630385488,
+        "expected_ratio": 0.9784338867641847,
+        "offset": -2.5577203072539976,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26093",
+        "year": 2023,
+        "target": 3632.0,
+        "synthetic": 3495.0,
+        "expected": 4273.365679775491,
+        "ratio": 0.9622797356828194,
+        "expected_ratio": 1.1765874668985383,
+        "offset": -2.567400006562213,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26099",
+        "year": 2023,
+        "target": 7274.0,
+        "synthetic": 7530.0,
+        "expected": 7549.741320962852,
+        "ratio": 1.0351938410778114,
+        "expected_ratio": 1.0379077977677829,
+        "offset": -3.4673727612373932,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26115",
+        "year": 2023,
+        "target": 3244.0,
+        "synthetic": 3351.0,
+        "expected": 3625.3134774732457,
+        "ratio": 1.032983970406905,
+        "expected_ratio": 1.117544228567585,
+        "offset": -1.9927387734519724,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26125",
+        "year": 2023,
+        "target": 9260.0,
+        "synthetic": 9223.0,
+        "expected": 9373.716387420498,
+        "ratio": 0.9960043196544276,
+        "expected_ratio": 1.012280387410421,
+        "offset": -3.7474236337980384,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26147",
+        "year": 2023,
+        "target": 3232.0,
+        "synthetic": 3251.0,
+        "expected": 3222.1302149122375,
+        "ratio": 1.0058787128712872,
+        "expected_ratio": 0.9969462298614596,
+        "offset": -1.9741873124195854,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26151",
+        "year": 2023,
+        "target": 1417.0,
+        "synthetic": 1407.0,
+        "expected": 1408.5856548543222,
+        "ratio": 0.9929428369795342,
+        "expected_ratio": 0.9940618594596488,
+        "offset": -1.1420678683378072,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26157",
+        "year": 2023,
+        "target": 1071.0,
+        "synthetic": 1175.0,
+        "expected": 1178.8677645695377,
+        "ratio": 1.0971055088702149,
+        "expected_ratio": 1.1007168670117065,
+        "offset": -1.5018895359108508,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26161",
+        "year": 2023,
+        "target": 5097.0,
+        "synthetic": 5102.0,
+        "expected": 6190.632916976118,
+        "ratio": 1.0009809691975673,
+        "expected_ratio": 1.214564040999827,
+        "offset": -3.8080554426844944,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26163",
+        "year": 2023,
+        "target": 10183.0,
+        "synthetic": 10756.0,
+        "expected": 11055.421900350173,
+        "ratio": 1.0562702543454778,
+        "expected_ratio": 1.0856743494402605,
+        "offset": -3.621170615260212,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26063",
+        "year": 2024,
+        "target": 582.0,
+        "synthetic": 562.0,
+        "expected": 576.7362254787105,
+        "ratio": 0.9656357388316151,
+        "expected_ratio": 0.9909557138809458,
+        "offset": -1.0653983024863414,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26065",
+        "year": 2024,
+        "target": 1837.0,
+        "synthetic": 1851.0,
+        "expected": 1823.0986813891068,
+        "ratio": 1.0076211213935764,
+        "expected_ratio": 0.9924325973811142,
+        "offset": -3.100012608131504,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26087",
+        "year": 2024,
+        "target": 2523.0,
+        "synthetic": 2579.0,
+        "expected": 2606.8212724957675,
+        "ratio": 1.022195798652398,
+        "expected_ratio": 1.0332228586982828,
+        "offset": -1.790973410569298,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26091",
+        "year": 2024,
+        "target": 760.5,
+        "synthetic": 752.0,
+        "expected": 765.5030322085829,
+        "ratio": 0.9888231426692965,
+        "expected_ratio": 1.006578609084264,
+        "offset": -2.4523285648235733,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26093",
+        "year": 2024,
+        "target": 3221.0,
+        "synthetic": 3251.0,
+        "expected": 3226.973215867415,
+        "ratio": 1.0093138776777397,
+        "expected_ratio": 1.0018544600643946,
+        "offset": -2.5376195324117443,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26099",
+        "year": 2024,
+        "target": 6413.0,
+        "synthetic": 6264.0,
+        "expected": 6319.822756317504,
+        "ratio": 0.9767659441758927,
+        "expected_ratio": 0.9854705685821775,
+        "offset": -3.563909500769138,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26115",
+        "year": 2024,
+        "target": 2593.0,
+        "synthetic": 2607.0,
+        "expected": 2623.4316905263354,
+        "ratio": 1.0053991515618974,
+        "expected_ratio": 1.0117360935311746,
+        "offset": -1.7895082562964766,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26125",
+        "year": 2024,
+        "target": 8491.0,
+        "synthetic": 8794.0,
+        "expected": 9014.630224397248,
+        "ratio": 1.0356848427747025,
+        "expected_ratio": 1.0616688522432278,
+        "offset": -4.076278752890952,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26147",
+        "year": 2024,
+        "target": 2847.0,
+        "synthetic": 2895.0,
+        "expected": 2866.7810398995525,
+        "ratio": 1.0168598524762908,
+        "expected_ratio": 1.00694802946946,
+        "offset": -2.1039295522967727,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26151",
+        "year": 2024,
+        "target": 1081.0,
+        "synthetic": 1064.0,
+        "expected": 1104.83519492258,
+        "ratio": 0.9842738205365402,
+        "expected_ratio": 1.0220492089940612,
+        "offset": -1.470545998178142,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26157",
+        "year": 2024,
+        "target": 1301.0,
+        "synthetic": 1219.0,
+        "expected": 1258.9541472575584,
+        "ratio": 0.9369715603382014,
+        "expected_ratio": 0.9676818964316359,
+        "offset": -1.4248818148793594,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26161",
+        "year": 2024,
+        "target": 4112.0,
+        "synthetic": 4115.0,
+        "expected": 4160.958028944173,
+        "ratio": 1.0007295719844358,
+        "expected_ratio": 1.0119061354436218,
+        "offset": -3.8480633396992516,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26163",
+        "year": 2024,
+        "target": 9940.0,
+        "synthetic": 9430.0,
+        "expected": 9825.70165954844,
+        "ratio": 0.9486921529175051,
+        "expected_ratio": 0.9885011729928008,
+        "offset": -3.488542722013305,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26063",
+        "year": 2025,
+        "target": 515.0,
+        "synthetic": 542.0,
+        "expected": 510.9712434921081,
+        "ratio": 1.0524271844660193,
+        "expected_ratio": 0.9921771718293361,
+        "offset": -1.5090180911224083,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26065",
+        "year": 2025,
+        "target": 1699.0,
+        "synthetic": 1679.0,
+        "expected": 1694.5069787978614,
+        "ratio": 0.9882283696291937,
+        "expected_ratio": 0.9973554907580114,
+        "offset": -3.348340878353762,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26087",
+        "year": 2025,
+        "target": 2376.0,
+        "synthetic": 2294.0,
+        "expected": 2306.4108785202884,
+        "ratio": 0.9654882154882155,
+        "expected_ratio": 0.9707116492088755,
+        "offset": -1.9133548376361804,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26091",
+        "year": 2025,
+        "target": 734.5,
+        "synthetic": 785.0,
+        "expected": 765.1019009055633,
+        "ratio": 1.0687542545949626,
+        "expected_ratio": 1.0416635819000182,
+        "offset": -2.9702627196274367,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26093",
+        "year": 2025,
+        "target": 3262.0,
+        "synthetic": 3159.0,
+        "expected": 3221.985395557602,
+        "ratio": 0.9684242795830779,
+        "expected_ratio": 0.9877331071605155,
+        "offset": -3.218072078547829,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26099",
+        "year": 2025,
+        "target": 5458.0,
+        "synthetic": 5466.0,
+        "expected": 5432.0336356315765,
+        "ratio": 1.0014657383657017,
+        "expected_ratio": 0.9952425129409265,
+        "offset": -4.054131002518653,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26115",
+        "year": 2025,
+        "target": 2579.0,
+        "synthetic": 2639.0,
+        "expected": 3177.211010118932,
+        "ratio": 1.0232648313299728,
+        "expected_ratio": 1.231954637502494,
+        "offset": -2.274871189964377,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26125",
+        "year": 2025,
+        "target": 7795.0,
+        "synthetic": 7516.0,
+        "expected": 8354.704575113068,
+        "ratio": 0.9642078255291854,
+        "expected_ratio": 1.0718030243891044,
+        "offset": -4.999881771710977,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26147",
+        "year": 2025,
+        "target": 2424.0,
+        "synthetic": 2352.0,
+        "expected": 2419.923880479387,
+        "ratio": 0.9702970297029703,
+        "expected_ratio": 0.9983184325410013,
+        "offset": -2.450264706953617,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26151",
+        "year": 2025,
+        "target": 1135.0,
+        "synthetic": 1108.0,
+        "expected": 1123.6578115691495,
+        "ratio": 0.9762114537444934,
+        "expected_ratio": 0.9900068824397793,
+        "offset": -1.5884156004922951,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26157",
+        "year": 2025,
+        "target": 1344.0,
+        "synthetic": 1401.0,
+        "expected": 1506.7796522546466,
+        "ratio": 1.0424107142857142,
+        "expected_ratio": 1.1211158126894691,
+        "offset": -1.7407136943754051,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26161",
+        "year": 2025,
+        "target": 3760.0,
+        "synthetic": 3625.0,
+        "expected": 3752.2672964112894,
+        "ratio": 0.964095744680851,
+        "expected_ratio": 0.9979434298966195,
+        "offset": -4.23028907842156,
+        "within_tolerance": true
+      },
+      {
+        "county_fips": "26163",
+        "year": 2025,
+        "target": 9269.0,
+        "synthetic": 9290.0,
+        "expected": 9518.60845880968,
+        "ratio": 1.0022656165713668,
+        "expected_ratio": 1.026929383839646,
+        "offset": -4.0556304305738795,
+        "within_tolerance": true
+      }
+    ]
+  },
+  "data_summary": {
+    "counties": 83,
+    "eaglei_years": [
+      2018,
+      2025
+    ],
+    "eaglei_rows": 6740504,
+    "storms": 20,
+    "circuits": 1155
+  },
+  "built_at": "2026-12-13T09:34:48+00:00"
+}

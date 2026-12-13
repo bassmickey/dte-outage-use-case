@@ -38,6 +38,44 @@ def default_ami_date(ami: pd.DataFrame, dates: list[dt.date]) -> dt.date:
     return pd.Timestamp(singles.idxmax()).date()
 
 
+STUCK_COLUMNS = ("momentary_count", "sag_count", "voltage_std_pu", "incipient_signature_count")
+
+
+def showcase(
+    ami: pd.DataFrame, dates: list[dt.date], lag: int = 2, window: int = 7, quiet_days: int = 14
+):
+    """``(day, circuit_id)`` of the single best announced by AMI, or None when there is none.
+
+    Among circuit-days with a single on a listed day and no other single in the ``quiet_days``
+    before it, the one with the most incipient-fault signatures in the ``window`` days ending
+    ``lag`` days before it: what a forecast issued the day before could have seen. Days whose
+    readings repeat the previous day exactly (stuck meters) are not counted. Earliest day, then
+    lowest circuit id, on a tie.
+    """
+    if ami.empty or "incipient_signature_count" not in ami.columns or not dates:
+        return None
+    frame = ami.sort_values(["circuit_id", "date"]).reset_index(drop=True)
+    by_circuit = frame.groupby("circuit_id")
+    cols = [c for c in STUCK_COLUMNS if c in frame.columns]
+    stuck = (frame[cols] == by_circuit[cols].shift(1)).all(axis=1)
+    signatures = frame["incipient_signature_count"].fillna(0).astype(float).where(~stuck, 0.0)
+    singles = frame["n_singles"].fillna(0).astype(float)
+    seen = signatures.groupby(frame["circuit_id"]).transform(
+        lambda x: x.shift(lag).rolling(window, min_periods=1).sum()
+    )
+    before = singles.groupby(frame["circuit_id"]).transform(
+        lambda x: x.shift(1).rolling(quiet_days, min_periods=1).sum()
+    )
+    wanted = {pd.Timestamp(d) for d in dates}
+    hits = frame.assign(seen=seen.fillna(0)).loc[
+        (singles > 0) & (seen > 0) & (before.fillna(0) == 0) & frame["date"].isin(wanted)
+    ]
+    if hits.empty:
+        return None
+    best = hits.sort_values(["seen", "date", "circuit_id"], ascending=[False, True, True]).iloc[0]
+    return pd.Timestamp(best["date"]).date(), str(best["circuit_id"])
+
+
 def ami_circuit_ids(circuits: pd.DataFrame, ami: pd.DataFrame) -> list[str]:
     """Circuits that have AMI meters (``has_ami == 1``) and appear in the AMI table, sorted."""
     with_ami = circuits.loc[circuits["has_ami"].astype(bool), "circuit_id"]
@@ -93,15 +131,23 @@ def waveform_table(normal: dict, event: dict, event_name: str) -> pd.DataFrame:
     return pd.DataFrame(records, columns=["Measure", "Normal", event_name])
 
 
-def _timeline(ami: pd.DataFrame, risk: pd.DataFrame, circuits: pd.DataFrame) -> None:
-    dates = ami_dates(ami, risk)
+@st.cache_data(show_spinner=False)
+def _choices(stamp: int) -> tuple[list[dt.date], tuple[dt.date, str] | None]:
+    """Selectable days and the showcase pick, computed once per data build."""
+    ami = ui_data.load_table("app_ami")
+    dates = ami_dates(ami, ui_data.load_table("app_circuit_risk"))
+    return dates, showcase(ami, dates)
+
+
+def _timeline(ami: pd.DataFrame, circuits: pd.DataFrame) -> None:
+    dates, shown = _choices(common.data_stamp())
     if not dates:
         common.not_available("Days with both AMI signals and circuit risk")
         return
     day = st.selectbox(
         "Date",
         options=dates,
-        index=dates.index(default_ami_date(ami, dates)),
+        index=dates.index(shown[0] if shown else default_ami_date(ami, dates)),
         format_func=lambda d: f"{d:%b %d, %Y}",
         key="ami_date",
     )
@@ -109,9 +155,12 @@ def _timeline(ami: pd.DataFrame, risk: pd.DataFrame, circuits: pd.DataFrame) -> 
     if not ids:
         common.not_available("AMI circuit list")
         return
-    default = default_ami_circuit(ui_data.circuit_day(day, "M5"), ids)
+    if shown and shown[0] == day and shown[1] in ids:
+        default, why = shown[1], "a single that AMI signatures announced"
+    else:
+        default, why = default_ami_circuit(ui_data.circuit_day(day, "M5"), ids), "highest M5 risk"
     circuit = st.selectbox(
-        "AMI circuit (highest M5 risk on this day by default)",
+        f"AMI circuit (default: {why})",
         options=ids,
         index=ids.index(default),
         key=f"ami_circuit_{day}",
@@ -122,8 +171,9 @@ def _timeline(ami: pd.DataFrame, risk: pd.DataFrame, circuits: pd.DataFrame) -> 
         width="stretch",
     )
     st.caption(
-        "Top: momentary interruptions and voltage sags reported by AMI meters. Bottom: the "
-        "spread of voltage across the circuit's meters. Red markers flag days with actual singles."
+        "Top: momentary interruptions, voltage sags and incipient-fault signatures reported by "
+        "AMI meters. Bottom: the spread of voltage across the circuit's meters. Red markers flag "
+        "days with actual singles. A forecast for day D sees meter data up to D-2."
     )
 
 
@@ -173,7 +223,7 @@ def _content() -> None:
     if ami.empty or risk.empty:
         common.not_available("AMI signals")
         return
-    _timeline(ami, risk, circuits)
+    _timeline(ami, circuits)
     _waveforms()
 
 

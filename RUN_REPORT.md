@@ -10,11 +10,11 @@
 | 4 | Targets and M1–M3 | done |
 | 5 | Synthetic layer | done |
 | 6 | M4, M5 and sweep | done |
-| 7 | App | in progress (all pages built and tested on fixtures; real-data review pending) |
+| 7 | App | done |
 | 8 | Polish | pending |
 
-**Next step:** `app-data` on real data, commit `data/app`, the visual review of the app, then
-the final results below.
+**Next step:** Milestone 8: final results section below, README results, CI check on both
+operating systems.
 
 Build approach: one coordinating session hands self-contained modules to subagents (Haiku for
 well-specified modules, Sonnet for leakage-critical ones), reviews each, runs the hook and commits.
@@ -135,6 +135,28 @@ parameters with AMI masked on half the circuits.
   numbers of circuits, and M5 sends crews to AMI-flagged circuits on calm days, away from the
   storm days where hidden singles occur. Model rankings (table) order as expected; the sweep
   rule does not, which is worth tuning with real data.
+
+## Milestone 7 summary (app on real data)
+
+- `data/app`: 15 files, 18.9 MB (county_hourly 5.8 MB, ami 5.1 MB, circuit_risk 4.7 MB,
+  county_daily 3.4 MB); committed.
+- Reviewed every page in headless Chromium (software rendering, no GPU). No exceptions; every
+  page shows the real or SYNTHETIC banner and the source footer. Settle times 0.9–1.9 s; the
+  Statewide maps finish drawing in 2.6–3.0 s once cached (3.6–4.0 s on a cold first visit).
+- Fixes from the review:
+  - the animated county map repeated the county GeoJSON in each of up to 168 frames
+    (10.5 MB per visit, 6–7 s); shapes now sit on the displayed trace only (1.1 MB);
+  - Statewide opens on the storm's peak day and peak hour; slider reads "Hour: …";
+  - Planner opens on the day the M5 sweep catches the most singles within
+    `app.planner_max_swept` (150) circuits, not the statewide storm day on which every circuit
+    qualifies; cards compare expected and actual circuits with a single;
+  - AMI Signals plots incipient-fault signatures and opens on a single that signatures
+    announced by D−2 (stuck readings and recent singles excluded);
+  - M2 table read a metrics shape the trainer never writes; fixed, and the app fixture now
+    uses the trainer's shape;
+  - plain phrases for every county and circuit feature (stored fallbacks such as
+    `customers = 3.42e+03` are re-phrased when the app tables are built);
+  - `data/app/metrics.json` was git-ignored; now committed with the tables.
 
 ## Failed downloads
 

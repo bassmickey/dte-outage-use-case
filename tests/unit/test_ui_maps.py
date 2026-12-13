@@ -136,6 +136,21 @@ def test_actual_outage_map_is_animated_choropleth_with_one_frame_per_hour() -> N
     assert fig.layout.meta == {"truncated": False}
 
 
+def test_actual_outage_map_frames_carry_colours_but_not_the_county_shapes() -> None:
+    # Arrange
+    hourly = _hourly(HOURS)
+
+    # Act
+    fig = maps.actual_outage_map(hourly, _geojson())
+
+    # Assert: the base trace keeps the shapes, frames only the new values
+    assert fig.data[0].geojson is not None
+    assert all(trace.geojson is None for frame in fig.frames for trace in frame.data)
+    assert all(len(frame.data[0].z) == 3 for frame in fig.frames)
+    assert "geojson" not in fig.frames[0].to_plotly_json()["data"][0]
+    assert fig.layout.sliders[0].currentvalue.prefix == "Hour: "
+
+
 def test_actual_outage_map_frames_are_chronological() -> None:
     # Arrange
     hourly = _hourly(list(reversed(HOURS)))
@@ -561,3 +576,40 @@ def test_add_storm_reports_skips_empty_reports() -> None:
     # Assert
     assert result is fig
     assert len(fig.data) == n_before
+
+
+def test_actual_outage_map_opens_on_the_hour_with_most_customers_out() -> None:
+    # Arrange: the middle hour is the peak
+    hourly = _hourly(HOURS, pct_by_hour=[1.0, 9.0, 2.0])
+
+    # Act
+    fig = maps.actual_outage_map(hourly, _geojson())
+
+    # Assert
+    assert fig.layout.sliders[0].active == 1
+    assert list(fig.data[0].z) == list(fig.frames[1].data[0].z)
+    assert fig.data[0].geojson is not None
+
+
+def test_actual_outage_map_stays_on_the_first_hour_when_nothing_is_out() -> None:
+    # Arrange
+    hourly = _hourly(HOURS).assign(customers_out=0)
+
+    # Act
+    fig = maps.actual_outage_map(hourly, _geojson())
+
+    # Assert
+    assert not fig.layout.sliders[0].active
+    assert list(fig.data[0].z) == list(fig.frames[0].data[0].z)
+
+
+def test_actual_outage_map_with_one_hour_keeps_its_only_frame() -> None:
+    # Arrange
+    one_hour = _hourly(HOURS[:1])
+
+    # Act
+    fig = maps.actual_outage_map(one_hour, _geojson())
+
+    # Assert
+    assert len(fig.frames) < 2  # plotly makes no frames for a single animation value
+    assert list(fig.data[0].z) == [1.0, 2.0, 3.0]

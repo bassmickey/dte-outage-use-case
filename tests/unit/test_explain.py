@@ -14,6 +14,7 @@ from outage.models.explain import (
     drivers_text,
     mean_abs_shap,
     phrase,
+    rephrase,
     shap_values,
     top_drivers,
 )
@@ -307,3 +308,36 @@ def test_circuit_and_ami_features_have_plain_phrases(feature, value, expected) -
     text = phrase(name, v)
     # Assert
     assert text == expected
+
+
+def test_rephrase_turns_stored_fallbacks_into_phrases() -> None:
+    # Arrange
+    stored = [
+        "customers = 3.42e+03",
+        "fc1_wind_max_mph = 17",
+        "leaf_on = 0",
+        "52 mph gusts forecast",
+        "unknown_x = 4",
+        "fc1_ice_in = n/a",
+    ]
+    # Act
+    out = [rephrase(text) for text in stored]
+    # Assert
+    assert out == [
+        "3,420 customers in the county",
+        "17 mph sustained wind forecast",
+        "",
+        "52 mph gusts forecast",
+        "unknown_x = 4",
+        "fc1_ice_in = n/a",
+    ]
+
+
+def test_top_drivers_report_a_repeated_phrase_once() -> None:
+    # Arrange: doy_sin and doy_cos both read "time of year"
+    contrib = pd.DataFrame({"doy_sin": [0.5], "doy_cos": [0.4], "w_gust_max_mph": [0.3]})
+    X = pd.DataFrame({"doy_sin": [0.2], "doy_cos": [0.9], "w_gust_max_mph": [41.0]})
+    # Act
+    drivers = top_drivers(contrib, X, k=3)
+    # Assert
+    assert drivers == [["time of year", "41 mph gusts"]]

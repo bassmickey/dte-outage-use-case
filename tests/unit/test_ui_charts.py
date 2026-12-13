@@ -581,3 +581,31 @@ def test_skill_gauge_text_returns_placeholder_when_not_available(skill):
 
     # Assert
     assert result == ("—", "not available yet")
+
+
+def test_reliability_chart_names_scenario_and_baseline_curves_in_plain_words():
+    # Arrange
+    curves = {"A_perfect": BINS, "B_day_ahead": BINS, "climatology": BINS}
+
+    # Act
+    fig = reliability_chart(curves)
+
+    # Assert
+    assert [t.name for t in fig.data[1:]] == ["Perfect forecast", "Day-ahead", "Climatology"]
+    assert fig.data[2].line.color == PALETTE["B_day_ahead"]
+
+
+def test_ami_timeline_stacks_incipient_signatures_and_raises_the_markers_over_them():
+    # Arrange
+    with_signatures = AMI.assign(incipient_signature_count=[0, 4, 1])
+
+    # Act
+    fig = ami_timeline(with_signatures)
+
+    # Assert
+    names = [t.name for t in fig.data]
+    assert names[:3] == ["Momentaries", "Sags", "Incipient-fault signatures"]
+    assert fig.data[2].yaxis == "y"
+    assert list(fig.data[2].y) == [0, 4, 1]
+    marker = fig.data[names.index("Actual single")]
+    assert marker.y[0] > max(fig.data[2].y)

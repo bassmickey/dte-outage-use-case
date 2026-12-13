@@ -125,6 +125,17 @@ def default_window(storms: pd.DataFrame, dates: list[dt.date]) -> tuple[dt.date,
     return start, end
 
 
+def peak_day_index(daily: pd.DataFrame, days: list[dt.date]) -> int:
+    """Position in ``days`` of the day with the most actual customer-hours (0 if none known)."""
+    if not days or daily.empty or "customer_hours" not in daily.columns:
+        return 0
+    when = pd.to_datetime(daily["date"]).dt.date
+    totals = daily.loc[when.isin(days)].groupby(when)["customer_hours"].sum()
+    if totals.empty or not (totals > 0).any():
+        return 0
+    return days.index(totals.idxmax())
+
+
 def prediction_column(label: str) -> str:
     """Daily table column behind a prediction-input choice."""
     return PREDICTION_COLUMNS[label]
@@ -216,7 +227,8 @@ def _content() -> None:
     style = common.map_style()
     geojson = ui_data.load_geojson()
     storms = ui_data.load_table("app_storms")
-    dates = daily_dates(ui_data.load_table("app_county_daily"))
+    daily = ui_data.load_table("app_county_daily")
+    dates = daily_dates(daily)
     if not dates:
         common.not_available("Daily county outlook")
         return
@@ -234,6 +246,7 @@ def _content() -> None:
     day = st.selectbox(
         "Forecast day",
         options=days,
+        index=peak_day_index(daily, days),
         format_func=forecast_label,
         key=f"pred_day_{window.start_day}_{window.end_day}",
     )
@@ -260,7 +273,6 @@ def _content() -> None:
                 day_frame,
                 geojson,
                 value_col,
-                title=f"Forecast for {day:%b %d, %Y}",
                 map_style=style,
             )
             st.plotly_chart(forecast, width="stretch")

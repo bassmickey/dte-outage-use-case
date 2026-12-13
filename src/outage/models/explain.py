@@ -55,10 +55,41 @@ FEATURE_PHRASES: dict[str, str] = {
     "voltage_std_pu_7d": "voltage spread {v:.3f} pu over the past week",
     "ami_missing_7d": "{v:.0%} of AMI readings missing",
     "ami_stuck_7d": "{v:.0f} days of stuck AMI readings",
+    # weather (prefixed fc1_/fc2_/obs_/w_)
+    "wind_max_mph": "{v:.0f} mph sustained wind",
+    "gust50_hrs": "{v:.0f} h of 50+ mph gusts",
+    "precip_max6h_in": "{v:.2f} in of rain in 6 hours",
+    "temp_min_c": "low of {v:.0f} °C",
+    "temp_max_c": "high of {v:.0f} °C",
+    "cold_hrs": "{v:.0f} h of severe cold",
+    "hot_hrs": "{v:.0f} h of extreme heat",
+    "snow_in": "{v:.1f} in of snow",
+    "ice_in": "{v:.2f} in of ice",
+    # season and county context
+    "doy_sin": "time of year",
+    "doy_cos": "time of year",
+    "customers": "{v:,.0f} customers in the county",
+    "land_area_sqmi": "{v:,.0f} sq mi county",
+    "customers_per_sqmi": "{v:,.0f} customers per sq mi",
+    "outage_days_7d": "{v:.0f} outage days in the past week",
+    "singles_proxy_7d": "{v:,.0f} small outages in the past week",
+    "singles_proxy_365d": "{v:,.0f} small outages in the past year",
+    "voltage_kv": "{v:.1f} kV circuit",
 }
 
 # Weather features that get " forecast" appended when the column is a forecast (fc1_/fc2_).
-_FORECAST_TAGGED = frozenset({"gust_max_mph", "gust40_hrs", "precip_in"})
+_FORECAST_TAGGED = frozenset(
+    {
+        "gust_max_mph",
+        "gust40_hrs",
+        "gust50_hrs",
+        "precip_in",
+        "precip_max6h_in",
+        "wind_max_mph",
+        "snow_in",
+        "ice_in",
+    }
+)
 # Phrases that only apply when the value is exactly 1 (for example leaf_on).
 _ONLY_WHEN_ONE = frozenset({"leaf_on", "rural"})
 _FORECAST_PREFIXES = ("fc1_", "fc2_")
@@ -144,6 +175,26 @@ def phrase(feature: str, value: float) -> str | None:
     return text
 
 
+_FALLBACK = re.compile(r"^(\w+) = (\S+)$")
+
+
+def rephrase(text: str) -> str:
+    """Turn a stored fallback driver (``"name = value"``) into its phrase where one now exists.
+
+    Driver strings are written at training time; this lets a later phrase table improve stored
+    predictions without retraining. Anything else, or a name still without a phrase, is
+    returned unchanged; a phrase that does not apply (None) becomes an empty string.
+    """
+    match = _FALLBACK.match(text)
+    if match is None or _lookup(match.group(1)) is None:
+        return text
+    try:
+        value = float(match.group(2))
+    except ValueError:
+        return text
+    return phrase(match.group(1), value) or ""
+
+
 def _check_k(k: int) -> None:
     if k < 1:
         raise ValueError(f"k must be at least 1, got {k}")
@@ -170,7 +221,7 @@ def top_drivers(contrib: pd.DataFrame, X: pd.DataFrame, k: int = 3) -> list[list
             if scores[row, col] <= 0:
                 break  # sorted descending, so the rest are not positive either
             text = phrase(names[col], values[row, col])
-            if text is not None:
+            if text is not None and text not in picks:  # doy_sin and doy_cos read the same
                 picks.append(text)
         drivers.append(picks)
     return drivers

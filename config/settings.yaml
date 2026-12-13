@@ -169,3 +169,4 @@ app:
   fallback_map_style: white-bg
   max_frames: 168
   top_events: 20
+  planner_max_swept: 150 # the planner opens on the day its M5 sweep catches most within this many circuits

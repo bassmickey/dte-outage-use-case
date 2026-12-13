@@ -32,6 +32,7 @@ MODEL_LABELS = (MODEL_M4, MODEL_M5)
 MODEL_NAMES = {"M4": MODEL_M4, "M5": MODEL_M5, "M5_cov50": "M5 · 50% AMI"}
 COVERAGE_LABELS = ("0%", "50%", "100%")
 _M5_MODEL_BY_COVERAGE = {"0%": "M4", "50%": "M5_cov50", "100%": "M5"}
+DEFAULT_MAX_SWEPT = 150  # planner opens on a day whose sweep visits at most this many circuits
 DRIVER_COLUMNS = ("driver_1", "driver_2", "driver_3")
 SWEEP_COLUMNS = (
     "Rank",
@@ -70,10 +71,36 @@ def risk_dates(risk: pd.DataFrame) -> list[dt.date]:
     return sorted({pd.Timestamp(d).date() for d in risk["date"].unique()})
 
 
-def default_date(risk: pd.DataFrame) -> dt.date:
-    """The day with the highest total circuit risk, summed over every model (earliest on a tie)."""
+def default_date(
+    risk: pd.DataFrame, sweep_daily: pd.DataFrame | None = None, max_swept: int | None = None
+) -> dt.date:
+    """The day to open on.
+
+    With the sweep backtest: the day on which the M5 sweep catches the most singles while
+    visiting at most ``max_swept`` circuits (on the largest storm days every circuit qualifies,
+    which shows nothing). Otherwise, or when no day qualifies: the day with the highest total
+    circuit risk over every model. Earliest day on a tie.
+    """
+    if sweep_daily is not None and max_swept is not None and not sweep_daily.empty:
+        days = sweep_daily.loc[
+            (sweep_daily["model"] == "M5")
+            & (sweep_daily["n_swept"] > 0)
+            & (sweep_daily["n_swept"] <= max_swept)
+            & (sweep_daily["captured"] > 0)
+        ]
+        if not days.empty:
+            best = days.sort_values(["captured", "date"], ascending=[False, True]).iloc[0]
+            return pd.Timestamp(best["date"]).date()
     totals = risk.groupby("date")["risk"].sum()
     return pd.Timestamp(totals.idxmax()).date()
+
+
+def page_default_date() -> dt.date:
+    """:func:`default_date` on the app tables with ``app.planner_max_swept`` from settings."""
+    max_swept = int(common.app_config().get("app.planner_max_swept", DEFAULT_MAX_SWEPT))
+    return default_date(
+        ui_data.load_table("app_circuit_risk"), ui_data.load_table("app_sweep_daily"), max_swept
+    )
 
 
 def map_frame(frame: pd.DataFrame) -> pd.DataFrame:
@@ -94,6 +121,7 @@ def risk_summary(frame: pd.DataFrame) -> dict[str, float | int | None]:
         "mean_risk": float(scored.mean()) if len(scored) else None,
         "expected_singles": float(scored.sum()),
         "actual_singles": int(frame["n_singles"].fillna(0).sum()),
+        "actual_circuits": int((frame["n_singles"].fillna(0) > 0).sum()),
     }
 
 
@@ -113,14 +141,14 @@ def summary_cards(
             model_label,
         ),
         (
-            "Expected singles",
+            "Expected circuits with a single",
             fmt_ratio(summary["expected_singles"], 1),
             "sum of circuit risk",
         ),
         (
-            "Actual singles",
-            fmt_int(summary["actual_singles"]),
-            f"on {day:%b %d, %Y}",
+            "Actual circuits with a single",
+            fmt_int(summary["actual_circuits"]),
+            f"{fmt_int(summary['actual_singles'])} singles on {day:%b %d, %Y}",
         ),
     ]
 
@@ -185,8 +213,7 @@ def backtest_table(sweep_daily: pd.DataFrame) -> pd.DataFrame:
 @st.cache_data(show_spinner=False)
 def _date_choices(stamp: int) -> tuple[list[dt.date], dt.date]:
     """Every risk day and the default day, computed once per data build (the table is large)."""
-    risk = ui_data.load_table("app_circuit_risk")
-    return risk_dates(risk), default_date(risk)
+    return risk_dates(ui_data.load_table("app_circuit_risk")), page_default_date()
 
 
 @st.cache_data(show_spinner=False)
@@ -302,7 +329,7 @@ def _content() -> None:
         common.kpi(
             "Expected avoided trips",
             fmt_ratio(avoided["expected_avoided_trips"], 1),
-            "expected singles on swept circuits",
+            "swept circuits expected to have a single",
         )
     with kpis[2]:
         common.kpi(

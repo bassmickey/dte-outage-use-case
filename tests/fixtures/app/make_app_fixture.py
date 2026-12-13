@@ -428,14 +428,18 @@ def _metrics(rng: np.random.Generator, counts: dict) -> dict:
             "persistence": _scenario(rng, 0.44, 0.07, 366),
         },
     }
-    county_m2 = {
-        "A_perfect": _scenario(rng, 0.89, 0.07, 366),
-        "B_day_ahead": _scenario(rng, 0.6, 0.07, 366),
-        "C_two_day": _scenario(rng, 0.46, 0.07, 366),
-        "D_mismatch": _scenario(rng, 0.53, 0.07, 366),
-        "baselines": {
-            "climatology": _scenario(rng, 0.31, 0.07, 366),
-            "persistence": _scenario(rng, 0.44, 0.07, 366),
+    county_m2 = {  # the shape county_model writes: {target: {scenario or climatology: metrics}}
+        "customer_hours": {
+            "A_perfect": {"mae": 410.0, "tweedie_deviance": 52.0, "default": {"mae": 420.0}},
+            "B_day_ahead": {"mae": 455.0, "tweedie_deviance": 55.0, "default": {"mae": 450.0}},
+            "C_two_day": {"mae": 470.0, "tweedie_deviance": 57.0, "default": {"mae": 480.0}},
+            "climatology": {"mae": 690.0, "tweedie_deviance": 91.0},
+        },
+        "singles_proxy": {
+            "A_perfect": {"mae": 1.9, "poisson_deviance": 2.1, "default": {"mae": 1.95}},
+            "B_day_ahead": {"mae": 2.0, "poisson_deviance": 2.2, "default": {"mae": 2.05}},
+            "C_two_day": {"mae": 2.1, "poisson_deviance": 2.3, "default": {"mae": 2.1}},
+            "climatology": {"mae": 2.4, "poisson_deviance": 2.9},
         },
     }
     county = {

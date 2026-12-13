@@ -362,6 +362,7 @@ def test_risk_summary_scores_only_circuits_with_a_risk_value():
     assert summary["mean_risk"] == pytest.approx(0.375)
     assert summary["expected_singles"] == pytest.approx(0.75)
     assert summary["actual_singles"] == 3
+    assert summary["actual_circuits"] == 2
 
 
 def test_risk_summary_has_no_mean_without_scores():
@@ -384,6 +385,7 @@ def test_summary_cards_format_each_headline_value():
         "mean_risk": 0.5234,
         "expected_singles": 10.25,
         "actual_singles": 65,
+        "actual_circuits": 40,
     }
 
     # Act
@@ -392,8 +394,8 @@ def test_summary_cards_format_each_headline_value():
     # Assert
     assert cards[0] == ("Circuits shown", "20", "18 with a risk score")
     assert cards[1] == ("Mean circuit risk", "52.3%", planner.MODEL_M5)
-    assert cards[2] == ("Expected singles", "10.3", "sum of circuit risk")
-    assert cards[3] == ("Actual singles", "65", "on Jul 15, 2024")
+    assert cards[2] == ("Expected circuits with a single", "10.3", "sum of circuit risk")
+    assert cards[3] == ("Actual circuits with a single", "40", "65 singles on Jul 15, 2024")
 
 
 def test_cost_argument_is_none_only_for_the_unchanged_placeholder():
@@ -625,19 +627,45 @@ def test_tuning_table_skips_missing_scenarios():
     assert table.iloc[0]["Tuned PR-AUC"] == "0.630"
 
 
-def test_m2_table_needs_mae_or_deviance():
+def test_m2_table_reads_targets_scenarios_and_any_deviance_family():
     # Arrange
-    with_mae = {"B_day_ahead": {"mae": 2.5}}
-    without = {"B_day_ahead": {"pr_auc": 0.6}}
+    m2 = {
+        "customer_hours": {
+            "B_day_ahead": {"mae": 2460.7, "tweedie_deviance": 138.8, "default": {"mae": 2348.9}},
+            "climatology": {"mae": 3902.3, "tweedie_deviance": 241.5},
+            "D_mismatch": {"mae": 1.0},  # not an M2 scenario
+        },
+        "singles_proxy": {"A_perfect": {"mae": 2.17, "poisson_deviance": 2.39}},
+    }
 
     # Act
-    table = performance.m2_table(with_mae)
-    none = performance.m2_table(without)
+    table = performance.m2_table(m2)
+
+    # Assert
+    assert list(table.columns) == list(performance.M2_COLUMNS)
+    assert table[["Target", "Scenario"]].values.tolist() == [
+        ["Customer-hours", "Day-ahead"],
+        ["Customer-hours", "Climatology"],
+        ["Singles proxy", "Perfect forecast"],
+    ]
+    assert table.iloc[0][["MAE", "Default MAE", "Deviance"]].tolist() == [
+        "2,460.70",
+        "2,348.90",
+        "138.80",
+    ]
+    assert table.iloc[1]["Default MAE"] == "—"
+    assert table.iloc[2]["Deviance"] == "2.39"
+
+
+def test_m2_table_is_none_without_any_mae():
+    # Arrange
+    no_mae = {"customer_hours": {"B_day_ahead": {"rmse": 3.0}}}
+
+    # Act
+    none = performance.m2_table(no_mae)
     empty = performance.m2_table(None)
 
     # Assert
-    assert list(table.columns) == ["Scenario", "MAE (customer-hours)"]
-    assert table.iloc[1]["MAE (customer-hours)"] == "2.50"
     assert none is None
     assert empty is None
 
@@ -778,3 +806,108 @@ def test_real_vs_synthetic_table_has_both_layers():
     # Assert
     assert table.startswith("| Layer | Data | Used for |")
     assert all(f"| {layer} |" in table for layer in layers)
+
+
+def test_peak_day_index_picks_the_day_with_most_customer_hours() -> None:
+    # Arrange
+    days = [dt.date(2023, 2, 20), dt.date(2023, 2, 21), dt.date(2023, 2, 22)]
+    daily = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2023-02-20", "2023-02-22", "2023-02-22", "2023-03-01"]),
+            "customer_hours": [10.0, 300.0, 50.0, 9999.0],  # the last day is outside the window
+        }
+    )
+    # Act
+    peak = statewide.peak_day_index(daily, days)
+    quiet = statewide.peak_day_index(daily.assign(customer_hours=0.0), days)
+    empty = statewide.peak_day_index(daily.iloc[0:0], days)
+    # Assert
+    assert peak == 2
+    assert quiet == 0
+    assert empty == 0
+
+
+def test_default_date_prefers_the_best_focused_sweep_day():
+    # Arrange: 07-01 catches most but sweeps too many circuits; 07-02 is the best focused day
+    risk = _risk_frame()
+    sweep = pd.DataFrame(
+        {
+            "model": ["M5", "M5", "M5", "M4"],
+            "date": pd.to_datetime(["2024-07-01", "2024-07-02", "2024-07-03", "2024-07-03"]),
+            "n_swept": [500, 40, 30, 10],
+            "captured": [90, 25, 10, 99],
+        }
+    )
+    # Act
+    focused = planner.default_date(risk, sweep, max_swept=100)
+    none_fit = planner.default_date(risk, sweep, max_swept=5)
+    no_sweep = planner.default_date(risk, sweep.iloc[0:0], max_swept=100)
+    # Assert
+    assert focused == dt.date(2024, 7, 2)
+    assert none_fit == planner.default_date(risk)  # falls back to the highest total risk
+    assert no_sweep == planner.default_date(risk)
+
+
+def _ami_rows(circuit: str, signatures: list[int], singles: list[int]) -> pd.DataFrame:
+    days = pd.date_range("2024-07-01", periods=len(signatures), freq="D")
+    return pd.DataFrame(
+        {
+            "circuit_id": circuit,
+            "date": days,
+            "incipient_signature_count": signatures,
+            "n_singles": singles,
+        }
+    )
+
+
+def test_showcase_picks_the_single_with_most_signatures_seen_by_d_minus_2():
+    # Arrange: A has 3 signatures up to D-2 before its single on day 6; B has 5 but only on
+    # D-1, which a forecast issued that morning cannot see
+    a = _ami_rows("A", [1, 1, 1, 0, 0, 0], [0, 0, 0, 0, 0, 1])
+    b = _ami_rows("B", [0, 0, 0, 0, 5, 0], [0, 0, 0, 0, 0, 1])
+    rows = pd.concat([b, a], ignore_index=True)
+    dates = [d.date() for d in pd.date_range("2024-07-01", periods=6, freq="D")]
+
+    # Act
+    pick = ami.showcase(rows, dates)
+
+    # Assert
+    assert pick == (dt.date(2024, 7, 6), "A")
+
+
+def test_showcase_is_none_without_an_announced_single():
+    # Arrange
+    quiet = _ami_rows("A", [0, 0, 0, 0], [0, 0, 1, 0])
+    dates = [d.date() for d in pd.date_range("2024-07-01", periods=4, freq="D")]
+
+    # Act
+    no_hit = ami.showcase(quiet, dates)
+    no_column = ami.showcase(quiet.drop(columns="incipient_signature_count"), dates)
+    no_dates = ami.showcase(quiet, [])
+
+    # Assert
+    assert no_hit is None
+    assert no_column is None
+    assert no_dates is None
+
+
+def test_showcase_ignores_stuck_readings_and_singles_after_a_recent_one():
+    # Arrange: A's signatures are a stuck run (identical days) apart from the first;
+    # B has more real signatures but already had a single within the quiet window; C is clean
+    dates = [d.date() for d in pd.date_range("2024-07-01", periods=8, freq="D")]
+    a = _ami_rows("A", [3, 3, 3, 3, 3, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 1])
+    a = a.assign(momentary_count=0, sag_count=0, voltage_std_pu=0.01)
+    b = _ami_rows("B", [1, 2, 1, 2, 1, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 1])
+    c = _ami_rows("C", [0, 1, 0, 2, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 1])
+    for frame in (b, c):
+        frame["momentary_count"] = range(len(frame))
+        frame["sag_count"] = 0
+        frame["voltage_std_pu"] = 0.01
+    rows = pd.concat([a, b, c], ignore_index=True)
+
+    # Act
+    pick = ami.showcase(rows, dates)
+
+    # Assert: A counts 3 (one real day), B is excluded, C counts 3 on two real days
+    assert pick == (dt.date(2024, 7, 8), "A")
+    assert ami.showcase(rows[rows["circuit_id"] != "A"], dates) == (dt.date(2024, 7, 8), "C")

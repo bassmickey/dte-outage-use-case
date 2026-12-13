@@ -24,7 +24,7 @@ from outage.contracts import APP_FILES, APP_METRICS
 from outage.ui import data as ui
 from outage.ui import format as fmt
 from outage.ui.views import ami as ami_view
-from outage.ui.views import planner, statewide
+from outage.ui.views import performance, planner, statewide
 
 pytestmark = pytest.mark.integration
 
@@ -158,8 +158,7 @@ def test_synthetic_banner_on_planner_and_ami_but_not_statewide(world: Path) -> N
 def test_planner_mean_risk_follows_the_model_toggle(world: Path) -> None:
     # Arrange
     at = run_page("planner")
-    risk = ui.load_table("app_circuit_risk")
-    day = planner.default_date(risk)
+    day = planner.page_default_date()
     m4_mean = fmt.fmt_pct(float(ui.circuit_day(day, "M4")["risk"].dropna().mean()), 1)
     m5_mean = fmt.fmt_pct(float(ui.circuit_day(day, "M5")["risk"].dropna().mean()), 1)
 
@@ -178,8 +177,7 @@ def test_planner_mean_risk_follows_the_model_toggle(world: Path) -> None:
 def test_ami_coverage_50_percent_selects_the_cov50_model(world: Path) -> None:
     # Arrange
     at = run_page("planner")
-    risk = ui.load_table("app_circuit_risk")
-    day = planner.default_date(risk)
+    day = planner.page_default_date()
     cov50 = ui.circuit_day(day, "M5_cov50")["risk"].dropna()
     expected = fmt.fmt_pct(float(cov50.mean()), 1)
 
@@ -298,13 +296,13 @@ def test_statewide_options_run_without_error(world: Path) -> None:
     assert len(at.dataframe) == 1
 
 
-def test_ami_defaults_to_the_busiest_day_and_an_ami_circuit(world: Path) -> None:
+def test_ami_opens_on_the_showcase_single_or_the_busiest_day(world: Path) -> None:
     # Arrange
     at = run_page("ami")
     ami = ui.load_table("app_ami")
-    risk = ui.load_table("app_circuit_risk")
-    dates = ami_view.ami_dates(ami, risk)
-    expected_date = ami_view.default_ami_date(ami, dates)
+    dates = ami_view.ami_dates(ami, ui.load_table("app_circuit_risk"))
+    shown = ami_view.showcase(ami, dates)
+    expected_date = shown[0] if shown else ami_view.default_ami_date(ami, dates)
 
     # Act
     selected_date = at.selectbox(key="ami_date").value
@@ -314,21 +312,40 @@ def test_ami_defaults_to_the_busiest_day_and_an_ami_circuit(world: Path) -> None
     assert not at.exception
     assert selected_date == expected_date
     assert len(circuit_keys) == 1
-    assert at.selectbox(key=circuit_keys[0]).value in ami_view.ami_circuit_ids(
-        ui.load_table("app_circuits"), ami
-    )
+    circuit = at.selectbox(key=circuit_keys[0]).value
+    assert circuit in ami_view.ami_circuit_ids(ui.load_table("app_circuits"), ami)
+    if shown:
+        assert circuit == shown[1]
 
 
-def test_performance_page_shows_the_m2_note_when_no_error_metrics(world: Path) -> None:
+def test_ami_on_another_day_defaults_to_the_highest_m5_risk_circuit(world: Path) -> None:
     # Arrange
-    expected = "M2 error table not available yet."
+    at = run_page("ami")
+    ami = ui.load_table("app_ami")
+    dates = ami_view.ami_dates(ami, ui.load_table("app_circuit_risk"))
+    other = next(d for d in dates if d != at.selectbox(key="ami_date").value)
+    ids = ami_view.ami_circuit_ids(ui.load_table("app_circuits"), ami)
+    expected = ami_view.default_ami_circuit(ui.circuit_day(other, "M5"), ids)
+
+    # Act
+    at.selectbox(key="ami_date").set_value(other).run()
+
+    # Assert
+    assert not at.exception
+    assert at.selectbox(key=f"ami_circuit_{other}").value == expected
+
+
+def test_performance_page_shows_the_m2_table(world: Path) -> None:
+    # Arrange
+    expected_columns = list(performance.M2_COLUMNS)
 
     # Act
     at = run_page("performance")
 
     # Assert
     assert not at.exception
-    assert expected in _info_texts(at)
+    assert "M2 error table not available yet." not in _info_texts(at)
+    assert any(list(d.value.columns) == expected_columns for d in at.dataframe)
 
 
 def test_about_page_shows_coverage_and_references(world: Path) -> None:
@@ -501,22 +518,19 @@ def test_plain_basemap_checkbox_switches_the_style(world: Path) -> None:
     assert at.sidebar.checkbox(key="plain_map").value is True
 
 
-def test_performance_shows_the_m2_table_when_mae_is_recorded(
+def test_performance_shows_the_m2_note_when_no_mae_is_recorded(
     broken_world: Callable[..., Path],
 ) -> None:
     # Arrange
-    def add_mae(metrics: dict[str, Any]) -> dict[str, Any]:
-        for block in metrics["county"]["m2"].values():
-            if isinstance(block, dict) and "pr_auc" in block:
-                block["mae"] = 2.5
+    def drop_m2(metrics: dict[str, Any]) -> dict[str, Any]:
+        metrics["county"].pop("m2")
         return metrics
 
-    broken_world(metrics=add_mae)
+    broken_world(metrics=drop_m2)
 
     # Act
     at = run_page("performance")
 
     # Assert
     assert not at.exception
-    assert "M2 error table not available yet." not in _info_texts(at)
-    assert any("MAE (customer-hours)" in d.value.columns for d in at.dataframe)
+    assert "M2 error table not available yet." in _info_texts(at)

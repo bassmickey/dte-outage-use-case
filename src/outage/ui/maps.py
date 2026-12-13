@@ -95,9 +95,11 @@ def actual_outage_map(
         p99 = frame_df["pct_out"].quantile(0.99)
         range_max = 1.0 if pd.isna(p99) else max(1.0, float(p99))
 
+    # Built without shapes, which are then set on the displayed trace only: frames merge into it,
+    # so repeating the GeoJSON in every frame would cost ~10 MB and seconds of validation.
     fig = px.choropleth_map(
         frame_df,
-        geojson=geojson,
+        geojson=None,
         locations="county_fips",
         featureidkey="properties.county_fips",
         color="pct_out",
@@ -117,11 +119,25 @@ def actual_outage_map(
         zoom=MI_ZOOM,
         map_style=map_style,
     )
+    fig.data[0].geojson = geojson
     _style_animation(fig)
+    _start_at_peak(fig, frame_df, kept_hours)
     _style_common(fig, map_style=map_style, geojson=geojson)
     fig.update_coloraxes(colorbar_title_text="% customers out", colorbar_ticksuffix="%")
     fig.update_layout(meta={"truncated": truncated})
     return fig
+
+
+def _start_at_peak(fig: go.Figure, frame_df: pd.DataFrame, hours: list) -> None:
+    """Show the hour with the most customers out first (slider and displayed trace)."""
+    if len(fig.frames) < 2:
+        return
+    totals = frame_df.groupby("ts_local")["customers_out"].sum()
+    if totals.empty or not (totals > 0).any():
+        return
+    peak = hours.index(totals.idxmax())
+    fig.data[0].update(fig.frames[peak].data[0])
+    fig.layout.sliders[0].active = peak
 
 
 def predicted_risk_map(
@@ -292,6 +308,7 @@ def _style_animation(fig: go.Figure) -> None:
         slider.activebgcolor = ACCENT_COLOR
         slider.tickcolor = TEXT_COLOR
         slider.currentvalue.font.color = TEXT_COLOR
+        slider.currentvalue.prefix = "Hour: "
         for step in slider.steps:
             step.args[1]["frame"]["duration"] = FRAME_DURATION_MS
             step.args[1]["transition"]["duration"] = 0

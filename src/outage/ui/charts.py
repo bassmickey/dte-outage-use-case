@@ -32,6 +32,7 @@ _BASELINES: tuple[tuple[str, str], ...] = (
     ("persistence", "Persistence"),
 )
 _METRIC_LABELS = {"pr_auc": "PR-AUC", "brier": "Brier score", "roc_auc": "ROC-AUC"}
+_CURVE_LABELS = {key: label for key, label, _ in _SCENARIOS} | dict(_BASELINES)
 
 _CURVE_FALLBACK = ("#E5E7EB", "#F87171", "#34D399", "#FBBF24")
 
@@ -200,7 +201,7 @@ def reliability_chart(curves: Mapping[str, Sequence[Mapping[str, Any]]] | None) 
                 x=[b["mean_pred"] for b in bins],
                 y=[b["obs_rate"] for b in bins],
                 mode="lines+markers",
-                name=name,
+                name=_CURVE_LABELS.get(name, name),
                 line={"color": color, "width": 2},
                 marker={"color": color, "size": 8},
                 customdata=[b.get("count") for b in bins],
@@ -338,7 +339,8 @@ def tail_scatter(tail: pd.DataFrame | None) -> go.Figure:
 def ami_timeline(ami: pd.DataFrame | None) -> go.Figure:
     """Daily AMI events (top) and voltage spread (bottom), with red markers on single days.
 
-    Expects ``date``, ``momentary_count``, ``sag_count``, ``voltage_std_pu`` and ``n_singles``.
+    Expects ``date``, ``momentary_count``, ``sag_count``, ``voltage_std_pu`` and ``n_singles``;
+    ``incipient_signature_count`` is stacked on top when present.
     """
     if _no_rows(ami):
         return _empty()
@@ -365,6 +367,18 @@ def ami_timeline(ami: pd.DataFrame | None) -> go.Figure:
         row=1,
         col=1,
     )
+    has_signatures = "incipient_signature_count" in ami.columns
+    if has_signatures:
+        fig.add_trace(
+            go.Bar(
+                x=dates,
+                y=ami["incipient_signature_count"],
+                name="Incipient-fault signatures",
+                marker_color=PALETTE["M5_cov50"],
+            ),
+            row=1,
+            col=1,
+        )
     fig.add_trace(
         go.Scatter(
             x=dates,
@@ -380,6 +394,8 @@ def ami_timeline(ami: pd.DataFrame | None) -> go.Figure:
     singles = _numeric(ami["n_singles"]) > 0
     if singles.any():
         daily_total = _numeric(ami["momentary_count"]) + _numeric(ami["sag_count"])
+        if has_signatures:
+            daily_total = daily_total + _numeric(ami["incipient_signature_count"])
         peak = float(daily_total.max())
         marker_y = peak * 1.1 if peak > 0 else 1.0
         fig.add_trace(
