@@ -24,8 +24,8 @@ well-specified modules, Sonnet for leakage-critical ones), reviews each, runs th
 - Built in a Linux cloud session, Python 3.12.3, 4 CPUs, 15 GB RAM.
 - Repo: private `bassmickey/dte-outage-use-case`, branch `main` (mirrored to
   `claude/relaxed-heisenberg-jo2sol`).
-- The session proxy blocks the GitHub Actions API, so CI results must be checked in the GitHub
-  web page (Actions tab) until confirmed otherwise.
+- The session proxy blocks the GitHub Actions API, but commit check-runs are readable:
+  `gh api repos/bassmickey/dte-outage-use-case/commits/<sha>/check-runs`.
 
 ## Network host check (Milestone 1)
 
