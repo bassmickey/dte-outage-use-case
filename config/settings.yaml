@@ -136,6 +136,11 @@ tuning:
   max_boost_rounds: 2000
   num_threads: 0  # LightGBM threads; 0 = min(4, CPU count). Tests use 1 (tiny data).
 
+circuit_model:
+  neg_rate: 0.2  # share of negative circuit-days kept for tuning (weighted 1/neg_rate)
+  shap_sample: 50000  # test rows used for global SHAP importance
+  driver_top_n: 50  # circuits per day that get top-3 driver phrases
+
 dte:
   # DTE Electric service territory counties and the share of each county's customers DTE serves.
   counties:

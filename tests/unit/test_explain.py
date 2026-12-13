@@ -288,3 +288,22 @@ def test_top_drivers_on_trained_model_contributions(toy_model):
     assert len(drivers) == len(X)
     assert all(len(row) <= 3 for row in drivers)
     assert table.shape == (len(X), 3)
+
+
+@pytest.mark.parametrize(
+    ("feature", "value", "expected"),
+    [
+        ("sag_count_slope_7d", 0.4, "AMI sags rising over the past week"),
+        ("ami_stuck_7d", 3, "3 days of stuck AMI readings"),
+        ("last_gasp_restore_pairs_3d", 2, "2 meter last-gasp/restore pairs in the last 3 days"),
+        ("rural", 0, None),
+        ("rural", 1, "rural circuit"),
+    ],
+)
+def test_circuit_and_ami_features_have_plain_phrases(feature, value, expected) -> None:
+    # Arrange
+    name, v = feature, value
+    # Act
+    text = phrase(name, v)
+    # Assert
+    assert text == expected

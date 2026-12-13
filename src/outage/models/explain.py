@@ -36,12 +36,31 @@ FEATURE_PHRASES: dict[str, str] = {
     "singles_30d": "{v:.0f} singles in the past 30 days",
     "singles_365d": "{v:.0f} singles in the past year",
     "m1_prob": "county storm risk {v:.0%}",
+    "m2_customer_hours": "{v:,.0f} county customer-hours expected",
+    "n_customers": "{v:,.0f} customers on the circuit",
+    "exposure": "high overhead and tree exposure",
+    "rural": "rural circuit",
+    "leaf_canopy": "leaves on a {v:.0%} tree canopy",
+    # AMI (circuit model M5)
+    "momentary_count_3d": "{v:.0f} AMI momentaries in the last 3 days",
+    "momentary_count_7d": "{v:.0f} AMI momentaries in the last 7 days",
+    "sag_count_3d": "{v:.0f} AMI voltage sags in the last 3 days",
+    "sag_count_7d": "{v:.0f} AMI voltage sags in the last 7 days",
+    "last_gasp_restore_pairs_3d": "{v:.0f} meter last-gasp/restore pairs in the last 3 days",
+    "last_gasp_restore_pairs_7d": "{v:.0f} meter last-gasp/restore pairs in the last 7 days",
+    "incipient_signature_count_3d": "{v:.0f} incipient-fault signatures in the last 3 days",
+    "incipient_signature_count_7d": "{v:.0f} incipient-fault signatures in the last 7 days",
+    "sag_count_slope_7d": "AMI sags rising over the past week",
+    "incipient_signature_count_slope_7d": "incipient-fault signatures rising over the past week",
+    "voltage_std_pu_7d": "voltage spread {v:.3f} pu over the past week",
+    "ami_missing_7d": "{v:.0%} of AMI readings missing",
+    "ami_stuck_7d": "{v:.0f} days of stuck AMI readings",
 }
 
 # Weather features that get " forecast" appended when the column is a forecast (fc1_/fc2_).
 _FORECAST_TAGGED = frozenset({"gust_max_mph", "gust40_hrs", "precip_in"})
 # Phrases that only apply when the value is exactly 1 (for example leaf_on).
-_ONLY_WHEN_ONE = frozenset({"leaf_on"})
+_ONLY_WHEN_ONE = frozenset({"leaf_on", "rural"})
 _FORECAST_PREFIXES = ("fc1_", "fc2_")
 _PREFIXES = ("fc1_", "fc2_", "obs_", "w_")
 _AMI_WORDS = ("sag", "momentary", "signature")
