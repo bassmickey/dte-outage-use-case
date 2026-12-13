@@ -272,14 +272,6 @@ CONTRACTS: dict[str, tuple[Column, ...]] = {
         ("duration_ms", "float"),
         ("thd_pct", "float"),
     ),
-    "app_tail": _cols(
-        ("event_id", "str"),
-        ("county_fips", "str"),
-        ("start_ts", "datetime_tz"),
-        ("peak_customers_out", "number"),
-        ("tail_hours", "float"),
-        ("tail_pred", "float"),
-    ),
     "app_sweep_daily": _cols(
         ("model", "str"),
         ("date", "date"),
@@ -309,7 +301,6 @@ APP_FILES: dict[str, str] = {
     "app_ami": "ami.parquet",
     "app_waveforms": "waveforms.parquet",
     "app_waveform_metrics": "waveform_metrics.parquet",
-    "app_tail": "tail.parquet",
     "app_sweep_daily": "sweep_daily.parquet",
     "app_coverage": "coverage.parquet",
 }

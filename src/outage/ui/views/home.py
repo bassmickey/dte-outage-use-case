@@ -11,13 +11,6 @@ from outage.ui import data as ui_data
 from outage.ui.format import MISSING, fmt_int
 from outage.ui.views import common
 
-PAGE_LINKS = (
-    ("pages/1_Statewide_Outlook.py", "Statewide Outlook", "Real county outages and forecasts"),
-    ("pages/2_Singles_Planner.py", "Singles Planner", "Synthetic circuit risk and crew sweep"),
-    ("pages/3_AMI_Signals.py", "AMI Signals", "Synthetic meter signals and waveforms"),
-    ("pages/4_Model_Performance.py", "Model Performance", "How well each model did"),
-    ("pages/5_About_the_Data.py", "About the Data", "Sources, coverage and the generator"),
-)
 REAL_VS_SYNTHETIC = (
     (
         "Real",
@@ -45,6 +38,12 @@ def period_label(years: Any) -> str:
         return MISSING
     first, last = years[0], years[-1]
     return f"{first}–{last}" if first != last else f"{first}"
+
+
+def page_list() -> str:
+    """Markdown bullets for the pages other than Home, in the order of the navigation bar."""
+    rows = (spec for spec in common.PAGES if not spec.default)
+    return "\n".join(f"- **{spec.title}**: {spec.blurb}" for spec in rows)
 
 
 def real_vs_synthetic_table() -> str:
@@ -82,12 +81,12 @@ def _content() -> None:
         common.kpi("Skill retained, day-ahead", skill_value, skill_sub)
 
     st.subheader("Pages")
-    for path, label, blurb in PAGE_LINKS:
-        st.page_link(path, label=label)
-        st.caption(blurb)
+    st.markdown("Choose a page in the bar at the top of the screen.")
+    st.markdown(page_list())
 
     st.subheader("What is real and what is synthetic")
     st.markdown(real_vs_synthetic_table())
+    st.caption(f"Model results, error tables and charts: {common.MODEL_DOC}.")
 
 
 def render() -> None:

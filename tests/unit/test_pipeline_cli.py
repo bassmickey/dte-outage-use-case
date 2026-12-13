@@ -41,7 +41,15 @@ def test_help_lists_commands():
     result = runner.invoke(app, ["--help"])
     # Assert
     assert result.exit_code == 0
-    for cmd in ("download-eaglei", "download-weather", "train-circuit", "app-data", "all", "app"):
+    for cmd in (
+        "download-eaglei",
+        "download-weather",
+        "train-circuit",
+        "perf-report",
+        "app-data",
+        "all",
+        "app",
+    ):
         assert cmd in result.output
 
 
@@ -112,6 +120,7 @@ def test_resolve_reraises_unrelated_import_errors(monkeypatch):
         (["train-county"], "train-county"),
         (["synth"], "synth"),
         (["train-circuit"], "train-circuit"),
+        (["perf-report"], "perf-report"),
         (["app-data"], "app-data"),
     ],
 )
@@ -158,6 +167,18 @@ def test_not_implemented_step_exits_1(settings_file, monkeypatch):
     # Assert
     assert single.exit_code == 1 and "Not implemented yet" in single.output
     assert everything.exit_code == 1
+
+
+def test_perf_report_runs_after_circuit_models_and_before_app_data():
+    # Arrange
+    order = pipeline.ALL_ORDER
+    # Act
+    position = order.index("perf-report")
+    # Assert
+    assert order[position - 1] == "train-circuit"
+    assert order[position + 1] == "app-data"
+    assert pipeline.STEPS["perf-report"] == ["outage.report"]
+    assert callable(pipeline.resolve("outage.report"))
 
 
 def test_all_runs_every_step_in_order(settings_file, monkeypatch):

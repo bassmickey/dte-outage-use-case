@@ -232,6 +232,117 @@ def test_regression_empty_input_gives_nan_and_zero_count():
     assert metrics["n"] == 0
 
 
+def test_regression_r2_perfect_fit_is_one_on_both_scales():
+    # Arrange
+    y = [0.0, 2.0, 5.0]
+    pred = [0.0, 2.0, 5.0]
+    # Act
+    metrics = regression_metrics(y, pred, kind="mae")
+    # Assert
+    assert metrics["r2"] == pytest.approx(1.0)
+    assert metrics["r2_log1p"] == pytest.approx(1.0)
+
+
+def test_regression_r2_of_mean_prediction_is_zero():
+    # Arrange
+    # Predicting the mean everywhere leaves SS_res equal to SS_tot, so R² is 0.
+    y = [1.0, 2.0, 3.0, 4.0]
+    pred = [2.5, 2.5, 2.5, 2.5]
+    # Act
+    metrics = regression_metrics(y, pred, kind="mae")
+    # Assert
+    assert metrics["r2"] == pytest.approx(0.0)
+
+
+def test_regression_r2_worse_than_mean_is_negative():
+    # Arrange
+    # SS_tot = 1 + 0 + 1 = 2; SS_res = 4 + 0 + 4 = 8; R² = 1 - 8 / 2 = -3.
+    y = [1.0, 2.0, 3.0]
+    pred = [3.0, 2.0, 1.0]
+    # Act
+    metrics = regression_metrics(y, pred, kind="mae")
+    # Assert
+    assert metrics["r2"] == pytest.approx(-3.0)
+    assert metrics["r2_log1p"] < 0
+
+
+def test_regression_r2_is_nan_when_y_is_constant():
+    # Arrange
+    y = [2.0, 2.0, 2.0]
+    pred = [1.0, 2.0, 3.0]
+    # Act
+    metrics = regression_metrics(y, pred, kind="poisson")
+    # Assert
+    assert math.isnan(metrics["r2"])
+    assert math.isnan(metrics["r2_log1p"])
+
+
+def test_regression_r2_is_nan_for_empty_and_single_pair():
+    # Arrange
+    empty: list[float] = []
+    single_y = [4.0]
+    single_p = [3.0]
+    # Act
+    from_empty = regression_metrics(empty, empty, kind="poisson")
+    from_single = regression_metrics(single_y, single_p, kind="poisson")
+    # Assert
+    assert math.isnan(from_empty["r2"]) and math.isnan(from_empty["r2_log1p"])
+    assert math.isnan(from_single["r2"]) and math.isnan(from_single["r2_log1p"])
+
+
+def test_regression_r2_drops_nan_pairs_but_mae_keeps_them():
+    # Arrange
+    # The last pair has a NaN outcome. Without it, y=[1,2,3] and p=[3,2,1] give R² = -3.
+    # The existing MAE keeps propagating NaN, as it did before R² was added.
+    y = [1.0, 2.0, 3.0, np.nan]
+    pred = [3.0, 2.0, 1.0, 5.0]
+    # Act
+    metrics = regression_metrics(y, pred, kind="mae")
+    # Assert
+    assert metrics["r2"] == pytest.approx(-3.0)
+    assert math.isnan(metrics["mae"])
+
+
+def test_regression_r2_drops_nan_predictions():
+    # Arrange
+    # The NaN prediction pairs with y=2, so the remaining pairs are y=[1,3] and p=[3,1].
+    # SS_tot = 2; SS_res = 4 + 4 = 8; R² = -3.
+    y = [1.0, 2.0, 3.0]
+    pred = [3.0, np.nan, 1.0]
+    # Act
+    metrics = regression_metrics(y, pred, kind="mae")
+    # Assert
+    assert metrics["r2"] == pytest.approx(-3.0)
+
+
+def test_regression_r2_log1p_clips_negative_predictions_at_zero():
+    # Arrange
+    # The -5 prediction is clipped to 0 on the log scale, so log1p(p) equals log1p(y) exactly.
+    # Raw: SS_tot = 2 (y = 0, 1, 2 around mean 1); SS_res = 25 + 0 + 0; R² = 1 - 25 / 2.
+    y = [0.0, 1.0, 2.0]
+    pred = [-5.0, 1.0, 2.0]
+    # Act
+    metrics = regression_metrics(y, pred, kind="mae")
+    # Assert
+    assert metrics["r2_log1p"] == pytest.approx(1.0)
+    assert metrics["r2"] == pytest.approx(1 - 25 / 2)
+
+
+def test_regression_r2_log1p_differs_from_raw_for_heavy_tailed_outcomes():
+    # Arrange
+    # Four small outages and one large one. The large one is missed by 50 customer-hours.
+    # Raw: SS_tot = 21² + 20² + 19² + 18² + 78² = 7610 (mean 22); SS_res = 50² = 2500.
+    # Raw R² = 1 - 2500 / 7610 ≈ 0.6715. On the log1p scale the same miss is small, ≈ 0.9524.
+    y = [1.0, 2.0, 3.0, 4.0, 100.0]
+    pred = [1.0, 2.0, 3.0, 4.0, 50.0]
+    # Act
+    metrics = regression_metrics(y, pred, kind="poisson")
+    # Assert
+    assert metrics["r2"] == pytest.approx(1 - 2500 / 7610)
+    assert metrics["r2_log1p"] == pytest.approx(0.95244, abs=1e-4)
+    assert metrics["r2_log1p"] > metrics["r2"] + 0.2
+
+
 def test_regression_rejects_unknown_kind_and_length_mismatch():
     # Arrange
     y = [1.0, 2.0]

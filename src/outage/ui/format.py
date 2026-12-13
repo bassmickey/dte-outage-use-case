@@ -35,13 +35,8 @@ COST_PLACEHOLDER_NOTE = (
 )
 
 PALETTE: dict[str, str] = {
-    "M4": "#94A3B8",
     "M5": "#22D3EE",
     "M5_cov50": "#A78BFA",
-    "A_perfect": "#94A3B8",
-    "B_day_ahead": "#22D3EE",
-    "C_two_day": "#A78BFA",
-    "D_mismatch": "#34D399",
     "baseline": "#64748B",
     "actual": "#94A3B8",
     "predicted": "#22D3EE",
@@ -116,13 +111,6 @@ def fmt_int(x: float | None) -> str:
     if is_missing(x):
         return MISSING
     return _round_str(x, 0)
-
-
-def fmt_hours(x: float | None) -> str:
-    """Hours to one decimal: 1.5 becomes "1.5 h"."""
-    if is_missing(x):
-        return MISSING
-    return f"{_round_str(x, 1)} h"
 
 
 def fmt_money(x: float | None) -> str:

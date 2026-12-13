@@ -44,6 +44,7 @@ STEPS: dict[str, list[str]] = {
         "outage.models.circuit_model",
         "outage.sweep",
     ],
+    "perf-report": ["outage.report"],
     "app-data": ["outage.app_data"],
 }
 
@@ -56,6 +57,7 @@ ALL_ORDER: list[str] = [
     "train-county",
     "synth",
     "train-circuit",
+    "perf-report",
     "app-data",
 ]
 

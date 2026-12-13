@@ -121,6 +121,12 @@ def train_circuit(config: ConfigOpt = None) -> None:
     _run("train-circuit", config)
 
 
+@app.command("perf-report")
+def perf_report(config: ConfigOpt = None) -> None:
+    """Write docs/MODEL_PERFORMANCE.md from the model metric files in models/."""
+    _run("perf-report", config)
+
+
 @app.command("app-data")
 def app_data(config: ConfigOpt = None) -> None:
     """Build the small tables the Streamlit app reads (data/app)."""

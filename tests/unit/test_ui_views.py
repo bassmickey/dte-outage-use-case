@@ -7,8 +7,11 @@ import datetime as dt
 import numpy as np
 import pandas as pd
 import pytest
+from streamlit.testing.v1 import AppTest
 
-from outage.ui.views import ami, common, home, performance, planner, statewide
+from outage.ui.format import CSS
+from outage.ui.maps import resolve_map_style
+from outage.ui.views import ami, common, home, planner, statewide
 
 pytestmark = pytest.mark.unit
 
@@ -38,6 +41,128 @@ def test_driver_text_is_empty_for_no_drivers():
 
     # Assert
     assert text == ""
+
+
+def _page_rows_script() -> None:
+    # Run by AppTest: st.Page objects can only be built during a script run.
+    import streamlit as st
+
+    from outage.ui.views import common as view_common
+
+    st.session_state["rows"] = [
+        (page.title, page.url_path, page.icon) for page in view_common.page_objects()
+    ]
+
+
+def _map_style_script() -> None:
+    # Run by AppTest: map_style() draws the Display popover, so it needs a script run.
+    import streamlit as st
+
+    from outage.ui.views import common as view_common
+
+    st.session_state["style"] = view_common.map_style()
+
+
+def test_page_specs_point_at_existing_sections_with_one_default_home():
+    # Arrange
+    specs = common.PAGES
+
+    # Act
+    scripts_exist = [(common.SECTIONS_DIR / spec.script).is_file() for spec in specs]
+    defaults = [spec.title for spec in specs if spec.default]
+    urls = [spec.url_path for spec in specs]
+    titles = [spec.title for spec in specs]
+
+    # Assert
+    assert all(scripts_exist)
+    assert defaults == ["Home"]
+    assert specs[0].default
+    assert len(set(urls)) == len(urls)
+    assert len(set(titles)) == len(titles)
+
+
+def test_page_objects_follow_the_bar_order_with_titles_icons_and_urls():
+    # Arrange
+    expected = [(spec.title, spec.url_path, spec.icon) for spec in common.PAGES]
+
+    # Act
+    at = AppTest.from_function(_page_rows_script).run()
+
+    # Assert
+    assert not at.exception
+    assert at.session_state["rows"] == expected
+
+
+def test_top_navigation_builds_the_bar_on_top_and_runs_the_chosen_page(monkeypatch):
+    # Arrange
+    calls: dict[str, object] = {}
+
+    class FakeNavigation:
+        def run(self) -> None:
+            calls["ran"] = True
+
+    def fake_navigation(pages, *, position):
+        calls["position"] = position
+        calls["count"] = len(pages)
+        return FakeNavigation()
+
+    monkeypatch.setattr(common.st, "navigation", fake_navigation)
+
+    # Act
+    common.top_navigation()
+
+    # Assert
+    assert calls == {"position": "top", "count": len(common.PAGES), "ran": True}
+
+
+def test_setup_page_sets_the_app_name_wide_layout_and_the_css(monkeypatch):
+    # Arrange
+    calls: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        common.st, "set_page_config", lambda **kwargs: calls.append(("config", kwargs))
+    )
+    monkeypatch.setattr(
+        common.st, "markdown", lambda body, **kwargs: calls.append(("markdown", {"body": body}))
+    )
+
+    # Act
+    common.setup_page()
+
+    # Assert
+    assert calls[0] == (
+        "config",
+        {"page_title": common.APP_NAME, "layout": "wide", "page_icon": "⚡"},
+    )
+    assert calls[1] == ("markdown", {"body": CSS})
+
+
+def test_map_style_is_the_configured_basemap_until_the_popover_box_is_ticked():
+    # Arrange
+    cfg = common.app_config()
+    configured = resolve_map_style(
+        str(cfg.get("app.map_style", common.DEFAULT_MAP_STYLE)),
+        str(cfg.get("app.fallback_map_style", common.DEFAULT_FALLBACK_STYLE)),
+        tiles_ok=True,
+    )
+    plain = resolve_map_style(
+        str(cfg.get("app.map_style", common.DEFAULT_MAP_STYLE)),
+        str(cfg.get("app.fallback_map_style", common.DEFAULT_FALLBACK_STYLE)),
+        tiles_ok=False,
+    )
+    at = AppTest.from_function(_map_style_script).run()
+
+    # Act
+    before = at.session_state["style"]
+    at.checkbox(key=common.PLAIN_MAP_KEY).check().run()
+    after = at.session_state["style"]
+
+    # Assert
+    assert before == configured
+    assert after == plain
+    assert before != after
+    popover = at.get("popover")[0]
+    assert popover.proto.popover.label == common.DISPLAY_LABEL
+    assert popover.checkbox(key=common.PLAIN_MAP_KEY).label == common.PLAIN_MAP_LABEL
 
 
 # ---------------------------------------------------------------------------
@@ -594,170 +719,6 @@ def test_waveform_table_formats_each_measure():
 
 
 # ---------------------------------------------------------------------------
-# performance
-# ---------------------------------------------------------------------------
-
-
-def test_block_returns_a_dict_only_for_mappings():
-    # Arrange
-    source = {"good": {"pr_auc": 0.5}, "bad": [1, 2]}
-
-    # Act
-    good = performance._block(source, "good")
-    bad = performance._block(source, "bad")
-    absent = performance._block(None, "good")
-
-    # Assert
-    assert good == {"pr_auc": 0.5}
-    assert bad == {}
-    assert absent == {}
-
-
-def test_tuning_table_skips_missing_scenarios():
-    # Arrange
-    m1 = {
-        "B_day_ahead": {"pr_auc": 0.62, "tuned_pr_auc": 0.63, "default_pr_auc": 0.6, "brier": 0.059}
-    }
-
-    # Act
-    table = performance.tuning_table(m1)
-
-    # Assert
-    assert list(table["Scenario"]) == ["Day-ahead"]
-    assert table.iloc[0]["Tuned PR-AUC"] == "0.630"
-
-
-def test_m2_table_reads_targets_scenarios_and_any_deviance_family():
-    # Arrange
-    m2 = {
-        "customer_hours": {
-            "B_day_ahead": {"mae": 2460.7, "tweedie_deviance": 138.8, "default": {"mae": 2348.9}},
-            "climatology": {"mae": 3902.3, "tweedie_deviance": 241.5},
-            "D_mismatch": {"mae": 1.0},  # not an M2 scenario
-        },
-        "singles_proxy": {"A_perfect": {"mae": 2.17, "poisson_deviance": 2.39}},
-    }
-
-    # Act
-    table = performance.m2_table(m2)
-
-    # Assert
-    assert list(table.columns) == list(performance.M2_COLUMNS)
-    assert table[["Target", "Scenario"]].values.tolist() == [
-        ["Customer-hours", "Day-ahead"],
-        ["Customer-hours", "Climatology"],
-        ["Singles proxy", "Perfect forecast"],
-    ]
-    assert table.iloc[0][["MAE", "Default MAE", "Deviance"]].tolist() == [
-        "2,460.70",
-        "2,348.90",
-        "138.80",
-    ]
-    assert table.iloc[1]["Default MAE"] == "—"
-    assert table.iloc[2]["Deviance"] == "2.39"
-
-
-def test_m2_table_is_none_without_any_mae():
-    # Arrange
-    no_mae = {"customer_hours": {"B_day_ahead": {"rmse": 3.0}}}
-
-    # Act
-    none = performance.m2_table(no_mae)
-    empty = performance.m2_table(None)
-
-    # Assert
-    assert none is None
-    assert empty is None
-
-
-def test_reliability_curves_keep_only_the_curves_that_exist():
-    # Arrange
-    bins = [{"mean_pred": 0.1, "obs_rate": 0.1, "count": 5}]
-    m1 = {
-        "A_perfect": {"reliability_bins": bins},
-        "baselines": {"climatology": {"reliability_bins": bins}},
-    }
-
-    # Act
-    curves = performance.reliability_curves(m1)
-
-    # Assert
-    assert list(curves) == ["A_perfect", "climatology"]
-
-
-def test_reliability_curves_are_empty_without_metrics():
-    # Arrange
-    m1 = None
-
-    # Act
-    curves = performance.reliability_curves(m1)
-
-    # Assert
-    assert curves == {}
-
-
-def test_mae_table_lists_the_four_models():
-    # Arrange
-    tail = {
-        "tuned": {"mae": 1.9},
-        "default": {"mae": 2.3},
-        "baselines": {"county_median": {"mae": 2.8}, "overall_median": {"mae": 3.1}},
-    }
-
-    # Act
-    table = performance.mae_table(tail)
-
-    # Assert
-    assert list(table["MAE"]) == ["1.9 h", "2.3 h", "2.8 h", "3.1 h"]
-
-
-def test_circuit_table_lists_present_models_only():
-    # Arrange
-    circuit = {
-        "M4": {
-            "pr_auc": 0.42,
-            "brier": 0.018,
-            "capture": {"top_5pct": 0.55},
-            "capture_hidden": {"top_5pct": 0.45},
-        }
-    }
-
-    # Act
-    table = performance.circuit_table(circuit)
-
-    # Assert
-    assert list(table["Model"]) == [performance.CIRCUIT_MODELS["M4"]]
-    assert table.iloc[0]["Top 5% capture"] == "55%"
-
-
-def test_circuit_table_is_empty_without_circuit_metrics():
-    # Arrange
-    circuit: dict = {}
-
-    # Act
-    table = performance.circuit_table(circuit)
-
-    # Assert
-    assert table.empty
-    assert list(table.columns) == list(performance.CIRCUIT_COLUMNS)
-
-
-def test_uplift_text_formats_signed_gains_and_handles_missing():
-    # Arrange
-    uplift = {"pr_auc_delta": 0.04, "capture_top_5pct_delta": 0.06}
-
-    # Act
-    text = performance.uplift_text(uplift)
-    none = performance.uplift_text(None)
-    missing_value = performance.uplift_text({"pr_auc_delta": None})
-
-    # Assert
-    assert text == "Illustrative AMI gain: PR-AUC +0.04, top 5% capture +6 points."
-    assert none is None
-    assert "PR-AUC —" in missing_value
-
-
-# ---------------------------------------------------------------------------
 # home
 # ---------------------------------------------------------------------------
 
@@ -780,6 +741,18 @@ def test_period_label_spans_the_years(years, expected):
 
     # Assert
     assert label == expected
+
+
+def test_page_list_names_every_page_but_home_with_its_blurb():
+    # Arrange
+    expected = [spec.title for spec in common.PAGES if not spec.default]
+
+    # Act
+    lines = home.page_list().splitlines()
+
+    # Assert
+    assert [line.split("**")[1] for line in lines] == expected
+    assert all(": " in line for line in lines)
 
 
 def test_county_count_prefers_the_summary_then_the_table_rows():

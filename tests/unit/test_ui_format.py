@@ -17,7 +17,6 @@ from outage.ui.format import (
     PALETTE,
     REAL_DATA_NOTE,
     banner_html,
-    fmt_hours,
     fmt_int,
     fmt_money,
     fmt_pct,
@@ -69,13 +68,8 @@ def test_notes_are_single_sentences_with_the_expected_content():
 def test_palette_has_every_role_and_series_colors():
     # Arrange
     roles = [
-        "M4",
         "M5",
         "M5_cov50",
-        "A_perfect",
-        "B_day_ahead",
-        "C_two_day",
-        "D_mismatch",
         "baseline",
         "actual",
         "predicted",
@@ -93,9 +87,9 @@ def test_palette_has_every_role_and_series_colors():
 
     # Assert
     assert missing == []
-    assert PALETTE["M4"] == PALETTE["actual"] == PALETTE["A_perfect"] == "#94A3B8"
+    assert PALETTE["actual"] == "#94A3B8"
     assert PALETTE["M5"] == PALETTE["predicted"] == PALETTE["accent"] == "#22D3EE"
-    assert PALETTE["M5_cov50"] == PALETTE["C_two_day"] == "#A78BFA"
+    assert PALETTE["M5_cov50"] == "#A78BFA"
     assert PALETTE["baseline"] == "#64748B"
     assert PALETTE["alert"] == "#F59E0B"
     assert PALETTE["singles"] == "#F87171"
@@ -305,17 +299,6 @@ def test_fmt_int_formats_with_separators(value, expected):
 
     # Assert
     assert text == expected
-
-
-def test_fmt_hours_adds_unit_and_blanks_missing():
-    # Arrange
-    values = [1.5, 0.04, None]
-
-    # Act
-    texts = [fmt_hours(v) for v in values]
-
-    # Assert
-    assert texts == ["1.5 h", "0.0 h", MISSING]
 
 
 @pytest.mark.parametrize(

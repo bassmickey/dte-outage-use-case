@@ -52,7 +52,6 @@ STEP_FOR: dict[str, str] = {
     "county_day.parquet": "build-targets",
     "events.parquet": "build-targets",
     "county_predictions.parquet": "train-county",
-    "tail_predictions.parquet": "train-county",
     "circuits.parquet": "synth",
     "ami_daily.parquet": "synth",
     "waveforms.parquet": "synth",
@@ -81,7 +80,6 @@ NEEDS: dict[str, tuple[str, ...]] = {
     "app_ami": ("ami_daily.parquet", "circuit_day.parquet"),
     "app_waveforms": ("waveforms.parquet",),
     "app_waveform_metrics": ("waveform_metrics.parquet",),
-    "app_tail": ("tail_predictions.parquet",),
     "app_sweep_daily": ("sweep_daily.parquet",),
     "app_coverage": (),
 }
@@ -532,21 +530,6 @@ def _waveform_metrics(cfg: Config) -> pd.DataFrame:
     return _finish(frame, "app_waveform_metrics")
 
 
-def _tail(cfg: Config) -> pd.DataFrame:
-    frame = pd.read_parquet(
-        cfg.processed / "tail_predictions.parquet",
-        columns=[
-            "event_id",
-            "county_fips",
-            "start_ts",
-            "peak_customers_out",
-            "tail_hours",
-            "tail_pred",
-        ],
-    )
-    return _finish(frame, "app_tail")
-
-
 def _sweep(cfg: Config) -> pd.DataFrame:
     frame = pd.read_parquet(
         cfg.processed / "sweep_daily.parquet",
@@ -600,7 +583,6 @@ BUILDERS = {
     "app_ami": _ami,
     "app_waveforms": _waveforms,
     "app_waveform_metrics": _waveform_metrics,
-    "app_tail": _tail,
     "app_sweep_daily": _sweep,
     "app_coverage": _coverage,
 }

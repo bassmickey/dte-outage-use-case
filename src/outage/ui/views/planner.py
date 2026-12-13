@@ -271,6 +271,7 @@ def _sweep_controls(
 
 def _content() -> None:
     st.title("Singles Planner")
+    style = common.map_style()
     common.synthetic_banner()
     risk = ui_data.load_table("app_circuit_risk")
     if risk.empty:
@@ -278,7 +279,6 @@ def _content() -> None:
         return
 
     cfg = common.app_config()
-    style = common.map_style()
     geojson = ui_data.load_geojson()
     circuits = ui_data.load_table("app_circuits")
     names = ui_data.county_names()

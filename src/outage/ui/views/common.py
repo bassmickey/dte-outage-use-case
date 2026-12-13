@@ -1,17 +1,22 @@
-"""Page setup shared by every Streamlit page: config, CSS, banners, footer, basemap, data guard.
+"""Page setup shared by every page: config, CSS, the top navigation bar, banners, footer, basemap
+and the data guard.
 
-The page files in ``app/`` call :func:`setup_page` and then the view's ``render()``. Nothing here
-draws data; it only decides how a page starts, ends and degrades when a table is missing.
+``app/Home.py`` is the only entry script. It calls :func:`setup_page` once and then
+:func:`top_navigation`, which shows the bar and runs the page the visitor picked. Each page
+script in ``app/sections/`` calls its view's ``render()``. Nothing here draws data; it only
+decides how a page starts, ends and degrades when a table is missing.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
-from outage.config import Config, load_config
+from outage.config import REPO_ROOT, Config, load_config
 from outage.contracts import APP_FILES
 from outage.ui import data as ui_data
 from outage.ui.charts import pretty_feature
@@ -26,6 +31,10 @@ from outage.ui.format import (
 from outage.ui.maps import resolve_map_style
 
 APP_NAME = "Michigan Outage Outlook"
+SECTIONS_DIR = REPO_ROOT / "app" / "sections"
+NAV_POSITION = "top"
+DISPLAY_LABEL = "Display"
+MODEL_DOC = "docs/MODEL_PERFORMANCE.md"  # generated model report, see outage.report
 PLAIN_MAP_KEY = "plain_map"
 PLAIN_MAP_LABEL = "Basemap tiles blocked? Use plain background"
 NO_DATA_MESSAGE = (
@@ -36,16 +45,90 @@ DEFAULT_FALLBACK_STYLE = "white-bg"
 DEFAULT_MAX_FRAMES = 168
 
 
+@dataclass(frozen=True)
+class PageSpec:
+    """One entry of the top navigation bar."""
+
+    script: str  # file name under app/sections/
+    title: str  # label in the bar
+    icon: str  # Material icon, ":material/name:"
+    url_path: str  # URL pathname, unique across the pages
+    blurb: str  # one line on the Home page
+    default: bool = False  # served at the app's root URL
+
+
+PAGES: tuple[PageSpec, ...] = (
+    PageSpec(
+        "home.py",
+        "Home",
+        ":material/home:",
+        "",  # the default page is served at the root URL
+        "What the app predicts and how much of it is real",
+        default=True,
+    ),
+    PageSpec(
+        "statewide_outlook.py",
+        "Statewide Outlook",
+        ":material/map:",
+        "statewide",
+        "Real county outages and forecasts",
+    ),
+    PageSpec(
+        "singles_planner.py",
+        "Singles Planner",
+        ":material/engineering:",
+        "planner",
+        "Synthetic circuit risk and crew sweep",
+    ),
+    PageSpec(
+        "ami_signals.py",
+        "AMI Signals",
+        ":material/sensors:",
+        "ami",
+        "Synthetic meter signals and waveforms",
+    ),
+    PageSpec(
+        "about_the_data.py",
+        "About the Data",
+        ":material/info:",
+        "about",
+        "Sources, coverage and the generator",
+    ),
+)
+
+
 @st.cache_resource(show_spinner=False)
 def app_config() -> Config:
     """Settings loaded once per process (``config/settings.yaml`` and ``synthetic.yaml``)."""
     return load_config()
 
 
-def setup_page(title: str) -> None:
-    """Set the browser tab title and wide layout, then inject the shared CSS."""
-    st.set_page_config(page_title=f"{title} · {APP_NAME}", layout="wide", page_icon="⚡")
+def page_objects(folder: Path = SECTIONS_DIR) -> list[st.Page]:
+    """``st.Page`` for every entry of :data:`PAGES`, in bar order, scripts read from ``folder``."""
+    return [
+        st.Page(
+            folder / spec.script,
+            title=spec.title,
+            icon=spec.icon,
+            url_path=spec.url_path,
+            default=spec.default,
+        )
+        for spec in PAGES
+    ]
+
+
+def setup_page() -> None:
+    """Page config (wide layout, app name in the browser tab) and the shared CSS.
+
+    Called once per run, by the entry script, before :func:`top_navigation`.
+    """
+    st.set_page_config(page_title=APP_NAME, layout="wide", page_icon="⚡")
     st.markdown(CSS, unsafe_allow_html=True)
+
+
+def top_navigation() -> None:
+    """Show the top navigation bar and run the page the visitor picked (Home by default)."""
+    st.navigation(page_objects(), position=NAV_POSITION).run()
 
 
 def synthetic_banner() -> None:
@@ -69,12 +152,13 @@ def not_available(what: str) -> None:
 
 
 def map_style() -> str:
-    """The configured basemap, or the plain fallback when the sidebar checkbox is ticked.
+    """The configured basemap, or the plain fallback when the Display popover's checkbox is ticked.
 
-    Call it once per page run: it adds one sidebar checkbox.
+    Call it once per page run, near the top of the page: it adds one "Display" popover there.
     """
     cfg = app_config()
-    plain = st.sidebar.checkbox(PLAIN_MAP_LABEL, key=PLAIN_MAP_KEY)
+    with st.popover(DISPLAY_LABEL):
+        plain = st.checkbox(PLAIN_MAP_LABEL, key=PLAIN_MAP_KEY)
     return resolve_map_style(
         str(cfg.get("app.map_style", DEFAULT_MAP_STYLE)),
         str(cfg.get("app.fallback_map_style", DEFAULT_FALLBACK_STYLE)),

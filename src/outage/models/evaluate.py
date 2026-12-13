@@ -110,18 +110,41 @@ def reliability_bins(y: ArrayLike, p: ArrayLike, n_bins: int = 10) -> list[dict[
     return rows
 
 
+def _r2(y: np.ndarray, pred: np.ndarray) -> float:
+    """Coefficient of determination ``1 - SS_res / SS_tot`` over the finite pairs.
+
+    Pairs where ``y`` or ``pred`` is not finite (NaN or infinite) are dropped. NaN when fewer
+    than 2 pairs remain or ``y`` is constant (``SS_tot`` is zero).
+    """
+    keep = np.isfinite(y) & np.isfinite(pred)
+    yy, pp = y[keep], pred[keep]
+    if yy.size < 2 or yy.max() == yy.min():
+        return NAN
+    ss_res = float(np.sum((yy - pp) ** 2))
+    ss_tot = float(np.sum((yy - yy.mean()) ** 2))
+    return 1.0 - ss_res / ss_tot
+
+
 def regression_metrics(
     y: ArrayLike,
     pred: ArrayLike,
     kind: str = "poisson",
     tweedie_power: float = 1.5,
 ) -> dict[str, float | int]:
-    """Error metrics for a count or continuous target.
+    """Error and fit metrics for a count or continuous target.
 
-    Always returns ``mae``, ``rmse`` and ``n``. For ``kind="poisson"`` it adds
-    ``poisson_deviance``, and for ``kind="tweedie"`` it adds ``tweedie_deviance`` (power
-    ``tweedie_power``). Deviances use predictions clipped to at least :data:`MIN_PRED`, because
-    both deviances need strictly positive predictions. ``kind="mae"`` adds no deviance.
+    Always returns ``mae``, ``rmse``, ``r2``, ``r2_log1p`` and ``n``. ``r2`` is the coefficient
+    of determination on the raw scale, ``1 - SS_res / SS_tot``. ``r2_log1p`` is the same on the
+    log scale, comparing ``log1p(y)`` with ``log1p(clip(pred, 0, None))``. Customer-hours are
+    heavy-tailed, so the log scale is reported next to the raw one: a few large outages dominate
+    the raw R². Each R² is NaN when fewer than 2 finite pairs remain or ``y`` is constant. Pairs
+    with a non-finite ``y`` or ``pred`` are dropped from the R² values only; ``mae`` and ``rmse``
+    keep their previous behaviour.
+
+    For ``kind="poisson"`` it adds ``poisson_deviance``, and for ``kind="tweedie"`` it adds
+    ``tweedie_deviance`` (power ``tweedie_power``). Deviances use predictions clipped to at least
+    :data:`MIN_PRED`, because both deviances need strictly positive predictions. ``kind="mae"``
+    adds no deviance.
     """
     if kind not in ("poisson", "tweedie", "mae"):
         raise ValueError(f"unknown kind {kind!r}; expected poisson, tweedie or mae")
@@ -131,6 +154,8 @@ def regression_metrics(
         err = pp - yy
         result["mae"] = float(np.abs(err).mean())
         result["rmse"] = float(np.sqrt(np.mean(err**2)))
+    result["r2"] = _r2(yy, pp)
+    result["r2_log1p"] = _r2(np.log1p(yy), np.log1p(np.clip(pp, 0, None)))
     if kind != "mae":
         deviance = NAN
         if yy.size:

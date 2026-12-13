@@ -69,6 +69,11 @@ def _content() -> None:
     st.markdown("### The synthetic layer")
     st.markdown(_bullets(GENERATOR_NOTES))
 
+    st.markdown("### Model results")
+    st.markdown(
+        f"Model error tables, charts and the test-period results are in `{common.MODEL_DOC}`."
+    )
+
     st.markdown("### References")
     st.markdown(_bullets(REFERENCES))
 

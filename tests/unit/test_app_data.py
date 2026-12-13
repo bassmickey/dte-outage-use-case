@@ -221,16 +221,6 @@ def default_inputs() -> dict[str, object]:
             "label": ["normal"],
         }
     )
-    tail = pd.DataFrame(
-        {
-            "event_id": ["26163_2024071518", "26099_2024082616"],
-            "county_fips": ["26163", "26099"],
-            "start_ts": [ts("2024-07-15 18:00"), ts("2024-08-26 16:00")],
-            "peak_customers_out": [1950.0, 900.0],
-            "tail_hours": [4.0, 9.0],
-            "tail_pred": [4.5, 8.0],
-        }
-    )
     sweep_daily = pd.DataFrame(
         {
             "model": ["M4", "M5", "M4", "M5"],
@@ -300,7 +290,6 @@ def default_inputs() -> dict[str, object]:
         "ami_daily.parquet": ami_daily,
         "waveforms.parquet": waveforms,
         "waveform_metrics.parquet": waveform_metrics,
-        "tail_predictions.parquet": tail,
         "sweep_daily.parquet": sweep_daily,
         "coverage.parquet": coverage,
         "eaglei_mi_2024.parquet": eaglei["eaglei_mi_2024.parquet"],
@@ -560,7 +549,7 @@ def test_ami_keeps_only_ami_circuits_from_35_days_before_the_test_span(cfg):
     assert jan_first["n_singles"] == 1
 
 
-def test_sweep_waveforms_and_tail_are_copied_per_contract(cfg):
+def test_sweep_and_waveforms_are_copied_per_contract(cfg):
     # Arrange
     write_world(cfg)
 
@@ -568,14 +557,12 @@ def test_sweep_waveforms_and_tail_are_copied_per_contract(cfg):
     app_data.run(cfg)
     sweep = pd.read_parquet(out(cfg, "app_sweep_daily"))
     waves = pd.read_parquet(out(cfg, "app_waveforms"))
-    tail = pd.read_parquet(out(cfg, "app_tail"))
 
     # Assert
     assert sorted(sweep["model"].unique()) == ["M4", "M5"]
     assert sweep["n_swept"].dtype == np.int32
     assert list(waves.columns) == ["snippet_id", "kind", "t_ms", "voltage_pu"]
     assert waves["t_ms"].dtype == np.float32
-    assert len(tail) == 2
 
 
 def test_coverage_lists_each_eaglei_year_with_rows_and_counties(cfg):
@@ -677,14 +664,14 @@ def test_a_missing_output_forces_a_rebuild(cfg):
     # Arrange
     write_world(cfg)
     app_data.run(cfg)
-    out(cfg, "app_tail").unlink()
+    out(cfg, "app_sweep_daily").unlink()
 
     # Act
     result = app_data.run(cfg)
 
     # Assert
     assert "skipped" not in result
-    assert out(cfg, "app_tail").is_file()
+    assert out(cfg, "app_sweep_daily").is_file()
 
 
 @pytest.mark.parametrize("required", app_data.REQUIRED)
@@ -708,7 +695,6 @@ def test_missing_required_input_names_the_cli_step(cfg, required):
         ("ami_daily.parquet", ["ami.parquet"]),
         ("waveforms.parquet", ["waveforms.parquet"]),
         ("waveform_metrics.parquet", ["waveform_metrics.parquet"]),
-        ("tail_predictions.parquet", ["tail.parquet"]),
         ("sweep_daily.parquet", ["sweep_daily.parquet"]),
     ],
 )

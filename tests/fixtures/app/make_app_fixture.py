@@ -284,30 +284,6 @@ def _app_waveforms() -> tuple[pd.DataFrame, pd.DataFrame]:
     return pd.concat(waves, ignore_index=True), metrics
 
 
-def _app_tail() -> pd.DataFrame:
-    starts = [
-        ("26163", "2024-07-15 18:00"),
-        ("26125", "2024-07-15 19:00"),
-        ("26099", "2024-08-26 16:00"),
-    ]
-    rows = []
-    for (fips, start), peak, tail, pred in zip(
-        starts, (21_000.0, 15_500.0, 9_800.0), (4.0, 6.0, 9.0), (4.5, 5.5, 8.0), strict=True
-    ):
-        ts = pd.Timestamp(start, tz="UTC")
-        rows.append(
-            {
-                "event_id": f"{fips}_{ts:%Y%m%d%H}",
-                "county_fips": fips,
-                "start_ts": ts,
-                "peak_customers_out": peak,
-                "tail_hours": tail,
-                "tail_pred": pred,
-            }
-        )
-    return pd.DataFrame(rows)
-
-
 def _app_sweep(days: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
     per_day = days.groupby("date").agg(
         singles=("n_singles", "sum"), hidden=("n_hidden_singles", "sum")
@@ -520,7 +496,6 @@ def build(out_dir: Path = HERE) -> dict[str, int]:
         "app_ami": _app_ami(days, rng),
         "app_waveforms": waves,
         "app_waveform_metrics": wave_metrics,
-        "app_tail": _app_tail(),
         "app_sweep_daily": _app_sweep(days, rng),
         "app_coverage": _app_coverage(),
     }

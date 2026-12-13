@@ -8,15 +8,10 @@ import pytest
 
 from outage.ui.charts import (
     ami_timeline,
-    capture_chart,
     coverage_bar,
     pretty_feature,
-    reliability_chart,
-    scenario_bars,
-    shap_bar,
     skill_gauge_text,
     statewide_line,
-    tail_scatter,
     waveform_pair,
 )
 from outage.ui.format import PALETTE
@@ -24,50 +19,6 @@ from outage.ui.format import PALETTE
 pytestmark = pytest.mark.unit
 
 SKILL_SUB = "of the perfect-forecast gain kept with day-ahead forecasts (PR-AUC, vs climatology)"
-
-M1 = {
-    "A_perfect": {"pr_auc": 0.812, "brier": 0.05},
-    "B_day_ahead": {"pr_auc": 0.5, "brier": 0.07},
-    "C_two_day": {"pr_auc": 0.41, "brier": 0.09},
-    "D_mismatch": {"pr_auc": 0.3, "brier": 0.12},
-    "baselines": {
-        "climatology": {"pr_auc": 0.2, "brier": 0.15},
-        "persistence": {"pr_auc": 0.1, "brier": 0.2},
-    },
-}
-
-BINS = [
-    {"bin_lower": 0.0, "bin_upper": 0.5, "mean_pred": 0.2, "obs_rate": 0.1, "count": 50},
-    {"bin_lower": 0.5, "bin_upper": 1.0, "mean_pred": 0.8, "obs_rate": 0.6, "count": 20},
-]
-
-CIRCUIT = {
-    "M4": {
-        "capture": {"top_1pct": 0.1, "top_5pct": 0.3, "top_10pct": 0.5},
-        "capture_hidden": {"top_1pct": 0.05, "top_5pct": 0.2, "top_10pct": 0.4},
-    },
-    "M5": {
-        "capture": {"top_1pct": 0.2, "top_5pct": 0.5, "top_10pct": 0.7},
-        "capture_hidden": {"top_1pct": 0.1, "top_5pct": 0.35, "top_10pct": 0.6},
-    },
-    "M5_cov50": {"capture": {"top_1pct": 0.15, "top_5pct": 0.4, "top_10pct": 0.6}},
-}
-
-RECORDS = [
-    {"feature": "w_gust_max_mph", "mean_abs_shap": 0.2},
-    {"feature": "fc1_gust_max_mph", "mean_abs_shap": 0.5},
-    {"feature": "leaf_on", "mean_abs_shap": 0.1},
-    {"feature": "obs_precip_7d_in", "mean_abs_shap": 0.3},
-]
-
-TAIL = pd.DataFrame(
-    {
-        "county_fips": ["26001", "26003", "26005"],
-        "tail_hours": [1.0, 3.0, 6.0],
-        "tail_pred": [1.5, 2.5, 5.0],
-        "peak_customers_out": [100.0, 400.0, 0.0],
-    }
-)
 
 AMI = pd.DataFrame(
     {
@@ -95,21 +46,6 @@ def _no_data_figs():
     return [
         lambda: statewide_line(None),
         lambda: statewide_line(pd.DataFrame(columns=["ts_local", "customers_out"])),
-        lambda: scenario_bars(None),
-        lambda: scenario_bars({"A_perfect": {"brier": 0.1}}, metric="pr_auc"),
-        lambda: reliability_chart({}),
-        lambda: reliability_chart(None),
-        lambda: reliability_chart({"M4": []}),
-        lambda: reliability_chart({"bad": [{"mean_pred": None, "obs_rate": None, "count": 1}]}),
-        lambda: capture_chart({}),
-        lambda: capture_chart(None, hidden=True),
-        lambda: capture_chart({"M4": None, "M5": {}}),
-        lambda: shap_bar([]),
-        lambda: shap_bar(None, title="Drivers"),
-        lambda: shap_bar([{"feature": "x", "mean_abs_shap": np.nan}]),
-        lambda: shap_bar(RECORDS, top=0),
-        lambda: tail_scatter(None),
-        lambda: tail_scatter(pd.DataFrame(columns=["tail_hours", "tail_pred"])),
         lambda: ami_timeline(None),
         lambda: waveform_pair(None, EVENT),
         lambda: waveform_pair(NORMAL, pd.DataFrame(columns=["t_ms", "voltage_pu"])),
@@ -168,166 +104,6 @@ def test_statewide_line_uses_ts_hour_when_ts_local_is_absent():
     assert fig.layout.title.text == "Statewide customers out"
 
 
-def test_scenario_bars_orders_six_bars_with_palette_colors_and_labels():
-    # Arrange
-    expected_labels = [
-        "Perfect forecast",
-        "Day-ahead",
-        "Two days ahead",
-        "Obs-trained, fed forecast",
-        "Climatology",
-        "Persistence",
-    ]
-    expected_colors = [
-        PALETTE["A_perfect"],
-        PALETTE["B_day_ahead"],
-        PALETTE["C_two_day"],
-        PALETTE["D_mismatch"],
-        PALETTE["baseline"],
-        PALETTE["baseline"],
-    ]
-
-    # Act
-    fig = scenario_bars(M1)
-
-    # Assert
-    assert len(fig.data) == 1
-    trace = fig.data[0]
-    assert list(trace.x) == expected_labels
-    assert list(trace.y) == [0.812, 0.5, 0.41, 0.3, 0.2, 0.1]
-    assert list(trace.marker.color) == expected_colors
-    assert list(trace.text) == ["0.812", "0.500", "0.410", "0.300", "0.200", "0.100"]
-    assert fig.layout.yaxis.title.text == "PR-AUC"
-
-
-def test_scenario_bars_uses_requested_metric_and_its_label():
-    # Arrange
-    metric = "brier"
-
-    # Act
-    fig = scenario_bars(M1, metric=metric)
-
-    # Assert
-    assert list(fig.data[0].y) == [0.05, 0.07, 0.09, 0.12, 0.15, 0.2]
-    assert fig.layout.yaxis.title.text == "Brier score"
-
-
-def test_scenario_bars_skips_missing_entries_and_unknown_metric_keeps_its_name():
-    # Arrange
-    partial = {
-        "A_perfect": {"pr_auc": 0.8, "f1": 0.4},
-        "B_day_ahead": {"pr_auc": np.nan, "f1": 0.3},
-        "baselines": {"climatology": {"pr_auc": 0.2, "f1": 0.1}},
-    }
-
-    # Act
-    fig = scenario_bars(partial, metric="f1")
-
-    # Assert
-    assert list(fig.data[0].x) == ["Perfect forecast", "Day-ahead", "Climatology"]
-    assert fig.layout.yaxis.title.text == "f1"
-
-
-def test_scenario_bars_with_no_baselines_key_plots_scenarios_only():
-    # Arrange
-    no_baselines = {"A_perfect": {"pr_auc": 0.8}}
-
-    # Act
-    fig = scenario_bars(no_baselines)
-
-    # Assert
-    assert list(fig.data[0].x) == ["Perfect forecast"]
-
-
-def test_reliability_chart_draws_diagonal_first_then_one_trace_per_curve():
-    # Arrange
-    curves = {"M5": BINS, "M4": BINS[:1]}
-
-    # Act
-    fig = reliability_chart(curves)
-
-    # Assert
-    assert len(fig.data) == 3
-    diagonal = fig.data[0]
-    assert diagonal.name == "Perfect calibration"
-    assert diagonal.line.dash == "dash"
-    assert list(diagonal.x) == [0, 1]
-    assert list(diagonal.y) == [0, 1]
-    m5 = fig.data[1]
-    assert m5.name == "M5"
-    assert m5.line.color == PALETTE["M5"]
-    assert list(m5.x) == [0.2, 0.8]
-    assert list(m5.y) == [0.1, 0.6]
-    assert list(m5.customdata) == [50, 20]
-    assert fig.data[2].name == "M4"
-    assert list(fig.layout.xaxis.range) == [0, 1]
-    assert fig.layout.xaxis.title.text == "Predicted probability"
-    assert fig.layout.yaxis.title.text == "Observed frequency"
-
-
-def test_reliability_chart_drops_incomplete_bins_and_uses_fallback_colors_for_unknown_names():
-    # Arrange
-    incomplete = BINS + [
-        {"mean_pred": None, "obs_rate": 0.3, "count": 4},
-        {"mean_pred": 0.5, "obs_rate": np.nan, "count": 4},
-    ]
-    curves = {"custom": incomplete, "other": BINS}
-
-    # Act
-    fig = reliability_chart(curves)
-
-    # Assert
-    custom, other = fig.data[1], fig.data[2]
-    assert len(custom.x) == 2
-    assert custom.line.color == "#E5E7EB"
-    assert other.line.color == "#F87171"
-
-
-def test_capture_chart_draws_three_models_in_order_with_percent_axis():
-    # Arrange
-    expected_names = ["M4 · no AMI", "M5 · AMI", "M5 · 50% AMI"]
-
-    # Act
-    fig = capture_chart(CIRCUIT)
-
-    # Assert
-    assert [t.name for t in fig.data] == expected_names
-    assert list(fig.data[0].x) == ["Top 1%", "Top 5%", "Top 10%"]
-    assert list(fig.data[1].y) == [0.2, 0.5, 0.7]
-    assert fig.data[0].marker.color == PALETTE["M4"]
-    assert fig.data[1].marker.color == PALETTE["M5"]
-    assert fig.data[2].marker.color == PALETTE["M5_cov50"]
-    assert fig.layout.barmode == "group"
-    assert fig.layout.yaxis.tickformat == ".0%"
-    assert fig.layout.yaxis.title.text == "Share of singles captured"
-
-
-def test_capture_chart_hidden_uses_capture_hidden_and_skips_models_without_it():
-    # Arrange
-    expected_names = ["M4 · no AMI", "M5 · AMI"]
-
-    # Act
-    fig = capture_chart(CIRCUIT, hidden=True)
-
-    # Assert
-    assert [t.name for t in fig.data] == expected_names
-    assert list(fig.data[0].y) == [0.05, 0.2, 0.4]
-    assert fig.layout.yaxis.title.text == "Share of hidden singles captured"
-
-
-def test_capture_chart_keeps_missing_values_as_gaps_with_blank_labels():
-    # Arrange
-    gappy = {"M4": {"capture": {"top_1pct": None, "top_5pct": 0.3, "top_10pct": np.nan}}}
-
-    # Act
-    fig = capture_chart(gappy)
-
-    # Assert
-    trace = fig.data[0]
-    assert list(trace.y) == [None, 0.3, None]
-    assert list(trace.text) == ["—", "30%", "—"]
-
-
 def test_pretty_feature_strips_prefixes_and_tags_the_source():
     # Arrange
     cases = {
@@ -345,87 +121,6 @@ def test_pretty_feature_strips_prefixes_and_tags_the_source():
 
     # Assert
     assert results == cases
-
-
-def test_shap_bar_puts_largest_first_and_prettifies_names():
-    # Arrange
-    expected_names = [
-        "gust max mph (day-ahead)",
-        "precip 7d in (observed)",
-        "gust max mph",
-        "leaf on",
-    ]
-
-    # Act
-    fig = shap_bar(RECORDS, title="Drivers")
-
-    # Assert
-    trace = fig.data[0]
-    assert trace.orientation == "h"
-    assert list(trace.y) == expected_names
-    assert list(trace.x) == [0.5, 0.3, 0.2, 0.1]
-    assert fig.layout.yaxis.autorange == "reversed"
-    assert fig.layout.xaxis.title.text == "Mean |SHAP|"
-    assert fig.layout.title.text == "Drivers"
-
-
-def test_shap_bar_keeps_only_top_n_and_ignores_missing_values():
-    # Arrange
-    records = [*RECORDS, {"feature": "obs_gust40_hrs", "mean_abs_shap": None}]
-
-    # Act
-    fig = shap_bar(records, top=2)
-
-    # Assert
-    assert list(fig.data[0].x) == [0.5, 0.3]
-    assert len(fig.data[0].y) == 2
-
-
-def test_tail_scatter_sizes_markers_by_sqrt_of_peak_and_draws_identity_line():
-    # Arrange
-    expected_sizes = [17.0, 28.0, 6.0]
-
-    # Act
-    fig = tail_scatter(TAIL)
-
-    # Assert
-    identity, points = fig.data
-    assert identity.name == "1:1"
-    assert identity.line.dash == "dash"
-    assert identity.x[1] == pytest.approx(6.0 * 1.05)
-    assert points.mode == "markers"
-    assert list(points.marker.size) == pytest.approx(expected_sizes)
-    assert list(points.text) == ["26001", "26003", "26005"]
-    assert "%{text}" in points.hovertemplate
-    assert fig.layout.xaxis.title.text == "Actual tail (h)"
-    assert fig.layout.yaxis.title.text == "Predicted tail (h)"
-
-
-def test_tail_scatter_without_peaks_or_fips_uses_base_size_and_no_text():
-    # Arrange
-    tail = pd.DataFrame(
-        {"tail_hours": [1.0, 2.0], "tail_pred": [0.5, 2.5], "peak_customers_out": [0, 0]}
-    )
-
-    # Act
-    fig = tail_scatter(tail)
-
-    # Assert
-    points = fig.data[1]
-    assert list(points.marker.size) == [6.0, 6.0]
-    assert points.text is None
-    assert "%{text}" not in points.hovertemplate
-
-
-def test_tail_scatter_with_all_zero_tails_uses_unit_axis_limit():
-    # Arrange
-    tail = pd.DataFrame({"tail_hours": [0.0], "tail_pred": [0.0], "peak_customers_out": [50.0]})
-
-    # Act
-    fig = tail_scatter(tail)
-
-    # Assert
-    assert fig.data[0].x[1] == pytest.approx(1.05)
 
 
 def test_ami_timeline_has_bars_spread_line_and_single_markers_on_top_row():
@@ -581,18 +276,6 @@ def test_skill_gauge_text_returns_placeholder_when_not_available(skill):
 
     # Assert
     assert result == ("—", "not available yet")
-
-
-def test_reliability_chart_names_scenario_and_baseline_curves_in_plain_words():
-    # Arrange
-    curves = {"A_perfect": BINS, "B_day_ahead": BINS, "climatology": BINS}
-
-    # Act
-    fig = reliability_chart(curves)
-
-    # Assert
-    assert [t.name for t in fig.data[1:]] == ["Perfect forecast", "Day-ahead", "Climatology"]
-    assert fig.data[2].line.color == PALETTE["B_day_ahead"]
 
 
 def test_ami_timeline_stacks_incipient_signatures_and_raises_the_markers_over_them():

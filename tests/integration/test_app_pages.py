@@ -1,8 +1,9 @@
 """Streamlit pages run end to end with AppTest on the fixture world (and on broken copies).
 
-Every page file in ``app/`` is executed; the checks cover banners, the footer, the model and AMI
-coverage controls, the date-range limit and what each page shows when a table or the whole data
-folder is missing.
+``app/Home.py`` is the entry script: it shows the top navigation bar and runs the page picked
+from ``app/sections/``. Every section is also run on its own. The checks cover the navigation,
+banners, the footer, the model and AMI coverage controls, the date-range limit and what each page
+shows when a table or the whole data folder is missing.
 """
 
 from __future__ import annotations
@@ -24,25 +25,24 @@ from outage.contracts import APP_FILES, APP_METRICS
 from outage.ui import data as ui
 from outage.ui import format as fmt
 from outage.ui.views import ami as ami_view
-from outage.ui.views import performance, planner, statewide
+from outage.ui.views import common, planner, statewide
 
 pytestmark = pytest.mark.integration
 
 APP_ROOT = REPO_ROOT / "app"
+ENTRY = APP_ROOT / "Home.py"
 PAGE_FILES = {
-    "home": "Home.py",
-    "statewide": "pages/1_Statewide_Outlook.py",
-    "planner": "pages/2_Singles_Planner.py",
-    "ami": "pages/3_AMI_Signals.py",
-    "performance": "pages/4_Model_Performance.py",
-    "about": "pages/5_About_the_Data.py",
+    "home": "sections/home.py",
+    "statewide": "sections/statewide_outlook.py",
+    "planner": "sections/singles_planner.py",
+    "ami": "sections/ami_signals.py",
+    "about": "sections/about_the_data.py",
 }
 PAGE_TITLES = {
     "home": "Michigan Outage Outlook",
     "statewide": "Statewide Outlook",
     "planner": "Singles Planner",
     "ami": "AMI Signals",
-    "performance": "Model Performance",
     "about": "About the Data",
 }
 FOOTER_TEXT = fmt.FOOTER
@@ -103,8 +103,21 @@ def broken_world(
 
 
 def run_page(key: str) -> AppTest:
-    """Run one page file on the current app folder."""
+    """Run one section script on its own, on the current app folder."""
     return AppTest.from_file(str(APP_ROOT / PAGE_FILES[key]), default_timeout=60).run()
+
+
+def run_entry() -> AppTest:
+    """Run the entry script (Home with the top navigation bar) on the current app folder."""
+    return AppTest.from_file(str(ENTRY), default_timeout=60).run()
+
+
+def switch_to(key: str) -> AppTest:
+    """Open the entry script, then pick the section from the navigation bar."""
+    at = run_entry()
+    if key != "home":
+        at.switch_page(PAGE_FILES[key]).run()
+    return at
 
 
 def markdown_text(at: AppTest) -> str:
@@ -126,6 +139,20 @@ def _info_texts(at: AppTest) -> list[str]:
     return [element.value for element in at.info]
 
 
+def test_entry_opens_on_home_with_the_top_navigation(world: Path) -> None:
+    # Arrange
+    default = next(spec for spec in common.PAGES if spec.default)
+
+    # Act
+    at = run_entry()
+
+    # Assert
+    assert not at.exception
+    assert default.title == "Home"
+    assert at.title[0].value == PAGE_TITLES["home"]
+    assert FOOTER_TEXT in markdown_text(at)
+
+
 @pytest.mark.parametrize("key", list(PAGE_FILES))
 def test_every_page_renders_with_footer(world: Path, key: str) -> None:
     # Arrange
@@ -138,6 +165,44 @@ def test_every_page_renders_with_footer(world: Path, key: str) -> None:
     assert not at.exception
     assert at.title[0].value == expected_title
     assert FOOTER_TEXT in markdown_text(at)
+
+
+@pytest.mark.parametrize("key", [key for key in PAGE_FILES if key != "home"])
+def test_switching_from_home_to_each_section_works(world: Path, key: str) -> None:
+    # Arrange
+    at = run_entry()
+
+    # Act
+    at.switch_page(PAGE_FILES[key]).run()
+
+    # Assert
+    assert not at.exception
+    assert at.title[0].value == PAGE_TITLES[key]
+    assert FOOTER_TEXT in markdown_text(at)
+
+
+@pytest.mark.parametrize("key", list(PAGE_FILES))
+def test_every_section_is_reached_from_the_navigation_bar(world: Path, key: str) -> None:
+    # Arrange / Act
+    at = switch_to(key)
+
+    # Assert
+    assert not at.exception
+    assert at.title[0].value == PAGE_TITLES[key]
+
+
+def test_home_lists_the_other_pages_and_the_model_document(world: Path) -> None:
+    # Arrange
+    expected_titles = [spec.title for spec in common.PAGES if not spec.default]
+
+    # Act
+    at = run_page("home")
+
+    # Assert
+    text = markdown_text(at)
+    assert all(f"**{title}**" in text for title in expected_titles)
+    assert "Model Performance" not in text
+    assert any(common.MODEL_DOC in caption.value for caption in at.caption)
 
 
 def test_synthetic_banner_on_planner_and_ami_but_not_statewide(world: Path) -> None:
@@ -289,7 +354,7 @@ def test_statewide_options_run_without_error(world: Path) -> None:
     # Act
     at.checkbox(key="show_reports").check().run()
     at.radio(key="pred_input").set_value(statewide.PERFECT).run()
-    at.sidebar.checkbox(key="plain_map").check().run()
+    at.checkbox(key="plain_map").check().run()
 
     # Assert
     assert not at.exception
@@ -335,19 +400,6 @@ def test_ami_on_another_day_defaults_to_the_highest_m5_risk_circuit(world: Path)
     assert at.selectbox(key=f"ami_circuit_{other}").value == expected
 
 
-def test_performance_page_shows_the_m2_table(world: Path) -> None:
-    # Arrange
-    expected_columns = list(performance.M2_COLUMNS)
-
-    # Act
-    at = run_page("performance")
-
-    # Assert
-    assert not at.exception
-    assert "M2 error table not available yet." not in _info_texts(at)
-    assert any(list(d.value.columns) == expected_columns for d in at.dataframe)
-
-
 def test_about_page_shows_coverage_and_references(world: Path) -> None:
     # Arrange
     expected = "Brelsford et al. (2024)"
@@ -376,6 +428,21 @@ def test_missing_app_folder_shows_the_run_notice(
     assert FOOTER_TEXT in markdown_text(at)
 
 
+def test_entry_without_app_folder_shows_the_run_notice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setenv(ui.APP_DIR_ENV, str(tmp_path))
+
+    # Act
+    at = run_entry()
+
+    # Assert
+    assert not at.exception
+    assert any("python -m outage app-data" in text for text in _info_texts(at))
+    assert FOOTER_TEXT in markdown_text(at)
+
+
 @pytest.mark.parametrize(
     ("key", "drop", "expected"),
     [
@@ -383,7 +450,6 @@ def test_missing_app_folder_shows_the_run_notice(
         ("planner", ("app_sweep_daily",), "Sweep backtest not available yet."),
         ("ami", ("app_ami",), "AMI signals not available yet."),
         ("ami", ("app_waveform_metrics",), "Waveform snippets not available yet."),
-        ("performance", ("metrics.json",), "Circuit model metrics not available yet."),
         ("statewide", ("app_storms",), "Storm list not available yet."),
     ],
 )
@@ -511,26 +577,8 @@ def test_plain_basemap_checkbox_switches_the_style(world: Path) -> None:
     at = run_page("planner")
 
     # Act
-    at.sidebar.checkbox(key="plain_map").check().run()
+    at.checkbox(key="plain_map").check().run()
 
     # Assert
     assert not at.exception
-    assert at.sidebar.checkbox(key="plain_map").value is True
-
-
-def test_performance_shows_the_m2_note_when_no_mae_is_recorded(
-    broken_world: Callable[..., Path],
-) -> None:
-    # Arrange
-    def drop_m2(metrics: dict[str, Any]) -> dict[str, Any]:
-        metrics["county"].pop("m2")
-        return metrics
-
-    broken_world(metrics=drop_m2)
-
-    # Act
-    at = run_page("performance")
-
-    # Assert
-    assert not at.exception
-    assert "M2 error table not available yet." in _info_texts(at)
+    assert at.checkbox(key="plain_map").value is True
