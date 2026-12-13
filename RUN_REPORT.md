@@ -7,14 +7,14 @@
 | 1 | Scaffold | done |
 | 2 | Real data ingest (census, EAGLE-I, Storm Events, stations) | done |
 | 3 | Weather ingest (ASOS, NBS) | done |
-| 4 | Targets and M1–M3 | in progress (`train-county` running on real data) |
+| 4 | Targets and M1–M3 | done |
 | 5 | Synthetic layer | done |
-| 6 | M4, M5 and sweep | pending |
+| 6 | M4, M5 and sweep | in progress (`train-circuit` running on the recalibrated synthetic layer) |
 | 7 | App | in progress (all pages built and tested on fixtures; real-data review pending) |
 | 8 | Polish | pending |
 
-**Next step:** `train-county` (log: `logs/train_county.log`), then `synth`, `train-circuit`,
-`app-data`.
+**Next step:** `train-circuit` (log: `logs/train_circuit2.log`), then `app-data`, the visual
+review of the app on real data, and the final results below.
 
 Build approach: one coordinating session hands self-contained modules to subagents (Haiku for
 well-specified modules, Sonnet for leakage-critical ones), reviews each, runs the hook and commits.
@@ -95,9 +95,16 @@ Network smoke tests (`pytest -m network`): 5 of 5 passed.
 
 - 1,155 circuits in DTE's 13 counties (counts from EAGLE-I modeled customers x DTE share),
   all with AMI (the M5_cov50 run masks half).
-- 305,171 synthetic singles 2019–2025 (39k–50k a year), 32% hidden behind a larger outage.
-- Calibration: all 91 county-years within ±10% of the EAGLE-I singles proxy after 5 iterations
-  (worst 7.6%). 2.95M AMI circuit-days, 18,104 incipient-fault circuit-days.
+- 306,676 synthetic singles 2019–2025, 30% hidden behind a larger outage.
+- Calibration: all 91 county-years within ±10% of the EAGLE-I singles proxy after 18 iterations
+  (worst 8.6%). 2.95M AMI circuit-days, 109,235 incipient-fault circuit-days.
+- **Coefficient change.** The first run (`b_incip` 1.4, incipient `base_daily_prob` 0.0008) put
+  only 2.3% of singles inside an incipient episode, and M5 barely beat M4 (PR-AUC 0.263 vs
+  0.256), too small to show what AMI can add. The spec gives no values for these, so they were
+  raised to `b_incip` 2.0 and `base_daily_prob` 0.006: 17.7% of singles now fall in an episode,
+  about 12% with a detectable signature. To keep calibration converging, the expected singles of
+  one circuit-day are capped at 30 (`max_daily_rate`), the simulation replays the same random
+  numbers each iteration, and offsets are updated inside a per-cell bracket.
 
 ## Failed downloads
 
