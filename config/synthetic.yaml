@@ -35,14 +35,15 @@ singles:
   b_health: -0.30
   b_incip: 2.00 # an active incipient fault multiplies the single rate by e^2 (about 7x)
   noise_sd: 0.3
+  max_daily_rate: 30 # cap on the expected singles of one circuit in one day
   storm_hour_weight: 4.0 # relative weight of hours with gusts >= 40 mph when sampling start time
   customers_affected: {min: 1, max: 25, geometric_p: 0.35}
   calibration_tolerance: 0.10
-  calibration_max_iter: 5
+  calibration_max_iter: 30
 
 ami:
   incipient:
-    base_daily_prob: 0.003 # tuned so ~15% of singles follow an AMI-visible precursor
+    base_daily_prob: 0.006 # ~18% of singles fall in an episode, ~12% with a visible signature
     health_coef: -0.6 # log-odds change per unit of health (worse health -> higher prob)
     duration_days: [3, 21]
   detectable_fraction: 0.70

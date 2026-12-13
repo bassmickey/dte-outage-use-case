@@ -22,10 +22,13 @@ sequentially over every day from ``start_date`` to ``end_date`` and vectorised o
 3. Calibration: ``county_offset`` is solved per county x year so the expected synthetic total equals
    the real singles proxy summed over that county-year x the DTE share of the county:
    ``offset = log(target / (sum(exp(other terms)) * E[exp(noise)]))`` with ``E[exp(noise)] =
-   exp(noise_sd^2 / 2)``. Because incipient episodes depend on singles, the loop is simulate, then
-   re-solve with the incipient pattern just simulated, then re-simulate (fresh but fixed random
-   stream per iteration) until every county-year is within ``calibration_tolerance`` or the
-   iteration budget (5) is used up; the best pass is kept. ``models/synthetic_calibration.json``
+   exp(noise_sd^2 / 2)``. Because incipient episodes depend on singles, the loop simulates with
+   the same random numbers each time, rescales each failing cell by ``target / realised`` and,
+   once a cell has been seen both under and over its target, interpolates inside that bracket.
+   It stops when every county-year is within ``calibration_tolerance`` or the iteration budget
+   (``calibration_max_iter``) is used up; the best pass is kept. The expected singles of one
+   circuit-day are capped at ``max_daily_rate``, so a single storm day cannot dominate a cell.
+   ``models/synthetic_calibration.json``
    records target, realised total, expected total, ratio and offset per county-year plus an overall
    pass flag. Realised totals carry Poisson noise, so county-years with only ~100 singles can miss
    +-10% by chance even when the expectation is exact; the JSON also stores the expected ratio.
@@ -55,6 +58,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy.stats import poisson as poisson_dist
 
 from outage.config import Config
 from outage.contracts import read_table, write_table
@@ -65,6 +69,8 @@ logger = logging.getLogger(__name__)
 MAX_CALIBRATION_ITERATIONS = 5  # default; override with synthetic.yaml singles.calibration_max_iter
 NEG_OFFSET = -30.0  # offset for county-years whose real target is 0: rate is effectively zero
 MAX_LOG_RATE = 20.0  # numeric guard against overflow in Poisson draws
+AIM_SHARE = 0.5  # cells further than this share of the tolerance off are adjusted again
+BRACKET_MARGIN = 0.1  # interpolated offsets stay this share of the bracket away from its ends
 HOUR_NS = 3_600_000_000_000
 MINUTE_NS = 60_000_000_000
 SLOTS = 25  # elapsed-hour slots per local day (23, 24 or 25 hours long)
@@ -98,6 +104,7 @@ class Design:
     detectable_fraction: float
     n_years: int
     n_counties: int
+    max_log_rate: float = MAX_LOG_RATE  # log of the most singles a circuit can expect in a day
 
     @property
     def group(self) -> np.ndarray:
@@ -274,6 +281,7 @@ def prepare(cfg: Config) -> Prepared:
         detectable_fraction=float(ami_cfg["detectable_fraction"]),
         n_years=len(years),
         n_counties=len(counties),
+        max_log_rate=float(np.log(float(syn.get("max_daily_rate", np.exp(MAX_LOG_RATE))))),
     )
     targets = county_year_targets(inputs["county_day"], counties, years, shares)
     return Prepared(
@@ -300,7 +308,13 @@ def simulate(design: Design, offsets: np.ndarray, rng: np.random.Generator) -> S
     On each day: new episodes may start (circuits not already in one), the rate is evaluated with
     the incipient term, singles are drawn, then episodes tick down and any episode that saw a
     single ends. The day of the single still counts as an incipient day.
+
+    Common random numbers: episode starts, rate noise and the Poisson draws use three separate
+    streams spawned from ``rng``, and singles come from the Poisson inverse CDF of a fixed
+    uniform per circuit-day. With the same ``rng`` seed, counts therefore rise monotonically
+    with the offsets, which lets :func:`calibrate` converge instead of chasing sampling noise.
     """
+    start_rng, noise_rng, pois_rng = rng.spawn(3)
     n_days, n_circuits = design.other.shape
     offset_by_circuit = offsets[:, design.county_idx]
     remaining = np.zeros(n_circuits, dtype=np.int16)
@@ -312,7 +326,7 @@ def simulate(design: Design, offsets: np.ndarray, rng: np.random.Generator) -> S
     episode_day = np.zeros((n_days, n_circuits), dtype=np.int16)
     for d in range(n_days):
         ami.start_episodes(
-            rng,
+            start_rng,
             remaining,
             detectable,
             design.p_start,
@@ -325,9 +339,11 @@ def simulate(design: Design, offsets: np.ndarray, rng: np.random.Generator) -> S
             offset_by_circuit[design.year_idx[d]]
             + design.other[d]
             + design.b_incip * active
-            + rng.normal(0.0, design.noise_sd, size=n_circuits)
+            + noise_rng.normal(0.0, design.noise_sd, size=n_circuits)
         )
-        today = rng.poisson(np.exp(np.minimum(log_rate, MAX_LOG_RATE)))
+        uniform = pois_rng.random(n_circuits)
+        today = poisson_dist.ppf(uniform, np.exp(np.minimum(log_rate, design.max_log_rate)))
+        today = today.astype(np.int32)
         counts[d] = today
         incipient[d] = active
         detect_arr[d] = active & detectable
@@ -353,6 +369,63 @@ def solve_offsets(targets: np.ndarray, exp_sum: np.ndarray, noise_mean: float) -
     return np.where(targets > 0, solved, NEG_OFFSET)
 
 
+def rescale_offsets(
+    offsets: np.ndarray, realised: np.ndarray, targets: np.ndarray, fallback: np.ndarray
+) -> np.ndarray:
+    """``offset + log(target / realised)`` per cell; ``fallback`` where either is not positive."""
+    ok = (realised > 0) & (targets > 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        scaled = offsets + np.log(np.where(ok, targets, 1.0) / np.where(ok, realised, 1.0))
+    return np.where(ok, scaled, fallback)
+
+
+@dataclass
+class Bracket:
+    """Per-cell offsets known to give too few (``lo``) and too many (``hi``) singles.
+
+    With common random numbers a cell's count rises with its offset, apart from small jumps when
+    an incipient episode shifts onto or off a storm day. Once a cell has been seen on both sides
+    of its target, the next offset is interpolated inside the bracket (log count against offset,
+    kept away from the ends), so it can only shrink, instead of the plain rescale that can
+    oscillate around a jump.
+    """
+
+    lo: np.ndarray
+    lo_count: np.ndarray
+    hi: np.ndarray
+    hi_count: np.ndarray
+
+    @classmethod
+    def empty(cls, shape: tuple[int, ...]) -> Bracket:
+        return cls(
+            lo=np.full(shape, -np.inf),
+            lo_count=np.zeros(shape),
+            hi=np.full(shape, np.inf),
+            hi_count=np.zeros(shape),
+        )
+
+    def update(self, offsets: np.ndarray, realised: np.ndarray, targets: np.ndarray) -> None:
+        below = (realised < targets) & (offsets > self.lo)
+        above = (realised > targets) & (offsets < self.hi)
+        self.lo = np.where(below, offsets, self.lo)
+        self.lo_count = np.where(below, realised, self.lo_count)
+        self.hi = np.where(above, offsets, self.hi)
+        self.hi_count = np.where(above, realised, self.hi_count)
+
+    def propose(self, fallback: np.ndarray, targets: np.ndarray) -> np.ndarray:
+        """Interpolated offset where the cell is bracketed, else ``fallback``."""
+        both = np.isfinite(self.lo) & np.isfinite(self.hi)
+        lo = np.where(both, self.lo, 0.0)
+        hi = np.where(both, self.hi, 1.0)
+        ok = both & (self.lo_count > 0) & (targets > 0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            frac = np.log(np.where(ok, targets, 2.0) / np.where(ok, self.lo_count, 1.0)) / np.log(
+                np.where(ok, self.hi_count, 4.0) / np.where(ok, self.lo_count, 1.0)
+            )
+        frac = np.clip(np.where(ok, frac, 0.5), BRACKET_MARGIN, 1.0 - BRACKET_MARGIN)
+        return np.where(both, lo + frac * (hi - lo), fallback)
+
+
 def cell_sums(design: Design, values: np.ndarray) -> np.ndarray:
     """Sum an ``(n_days, n_circuits)`` array into ``(n_years, n_counties)`` cells."""
     flat = np.bincount(
@@ -376,20 +449,22 @@ def calibrate(
     tolerance: float,
     seeds: list[np.random.SeedSequence],
 ) -> Calibration:
-    """Iterate simulate -> solve offsets until every county-year is within ``tolerance``.
+    """Iterate simulate -> adjust offsets until every county-year is within ``tolerance``.
 
-    ``seeds`` holds one SeedSequence per allowed iteration (fresh, fixed stream each time). The
-    first solve assumes no incipient episodes; later solves use the incipient pattern of the
-    previous simulation. The best iteration (fewest failing cells, then smallest worst deviation)
-    is kept, which makes the result deterministic for a fixed seed.
+    ``seeds`` has one entry per allowed iteration; only the first is used, so every iteration
+    replays the same random numbers (see :func:`simulate`). The first solve is the closed form
+    with no incipient episodes; later iterations scale each cell by ``target / realised``
+    (closed form again for a cell that realised nothing). The best iteration (fewest failing
+    cells, then smallest worst deviation) is kept, so the result is deterministic for a seed.
     """
     nm = noise_factor(design.noise_sd)
     base_exp = np.exp(design.other)
     offsets = solve_offsets(targets, cell_sums(design, base_exp), nm)
     best: Calibration | None = None
     best_key: tuple[int, float] | None = None
-    for iteration, seed in enumerate(seeds, start=1):
-        sim = simulate(design, offsets, np.random.default_rng(seed))
+    bracket = Bracket.empty(targets.shape)
+    for iteration, _ in enumerate(seeds, start=1):
+        sim = simulate(design, offsets, np.random.default_rng(seeds[0]))
         exp_sum = cell_sums(design, base_exp * np.exp(design.b_incip * sim.incipient))
         realised = cell_sums(design, sim.counts)
         expected = np.exp(offsets) * nm * exp_sum
@@ -418,7 +493,10 @@ def calibrate(
         )
         if key[0] == 0:
             break
-        offsets = solve_offsets(targets, exp_sum, nm)
+        bracket.update(offsets, realised, targets)
+        proposal = rescale_offsets(offsets, realised, targets, solve_offsets(targets, exp_sum, nm))
+        aim = AIM_SHARE * tolerance
+        offsets = np.where(dev > aim, bracket.propose(proposal, targets), offsets)
     assert best is not None
     best.iterations = iteration
     return best

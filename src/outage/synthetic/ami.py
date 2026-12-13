@@ -72,14 +72,17 @@ def start_episodes(
     """Start new episodes on circuits not already in one; mutates ``remaining``/``detectable``.
 
     ``remaining`` is the number of episode days left (0 = no episode). Returns how many started.
+    Draws the same number of random values every day (one start, duration and detectability
+    draw per circuit), so a replayed seed stays aligned however many episodes are running.
     """
-    starts = (remaining == 0) & (rng.random(remaining.size) < p_start)
-    n_started = int(starts.sum())
-    if n_started:
-        lo, hi = int(duration_days[0]), int(duration_days[1])
-        remaining[starts] = rng.integers(lo, hi + 1, size=n_started)
-        detectable[starts] = rng.random(n_started) < detectable_fraction
-    return n_started
+    lo, hi = int(duration_days[0]), int(duration_days[1])
+    start_draw = rng.random(remaining.size)
+    duration_draw = rng.integers(lo, hi + 1, size=remaining.size)
+    detect_draw = rng.random(remaining.size) < detectable_fraction
+    starts = (remaining == 0) & (start_draw < p_start)
+    remaining[starts] = duration_draw[starts]
+    detectable[starts] = detect_draw[starts]
+    return int(starts.sum())
 
 
 def advance_episodes(remaining: np.ndarray, had_single: np.ndarray) -> None:

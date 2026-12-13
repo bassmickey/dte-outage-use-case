@@ -226,7 +226,9 @@ def test_calibration_lands_within_tolerance_and_is_written(world: Config) -> Non
         ]
         assert cell["target"] == pytest.approx(rows["singles_proxy"].sum() * share)
         assert abs(cell["ratio"] - 1.0) <= tolerance
-        assert abs(cell["expected_ratio"] - 1.0) <= tolerance
+        # calibration fits the realised draw (fixed random numbers), so on these small cells the
+        # expected total can sit a Poisson-noise width away from the target
+        assert abs(cell["expected_ratio"] - 1.0) <= 2 * tolerance
         assert cell["within_tolerance"] is True
         assert np.isfinite(cell["offset"])
     singles, _, _ = _outputs(world)
@@ -309,9 +311,9 @@ def test_solve_offsets_marks_zero_targets_and_deviation_handles_them() -> None:
     assert dev_zero_bad[0, 1] == 0.0
 
 
-def _low_rate_design(world: Config, duration: int = 5):
+def _low_rate_design(world: Config, duration: int = 5, per_day: float = 4.0):
     """Design with frequent episodes (so many episodes occur) and a modest single rate."""
-    _seed(world, per_day=4.0)
+    _seed(world, per_day=per_day)
     world.synthetic["ami"]["incipient"]["base_daily_prob"] = 0.05
     world.synthetic["ami"]["incipient"]["duration_days"] = [duration, duration]
     prep = mod.prepare(world)
@@ -323,7 +325,7 @@ def _low_rate_design(world: Config, duration: int = 5):
 
 def test_episodes_end_on_a_single_or_after_the_window(cfg: Config) -> None:
     # Arrange
-    prep, offsets = _low_rate_design(cfg, duration=5)
+    prep, offsets = _low_rate_design(cfg, duration=5, per_day=1.0)  # many episodes run 5 days
     # Act
     sim = mod.simulate(prep.design, offsets, np.random.default_rng(11))
     day, counts = sim.episode_day, sim.counts
@@ -627,3 +629,67 @@ def test_edited_synthetic_config_triggers_a_rebuild(world: Config, tmp_path) -> 
     rebuilt = mod.run(cfg)
     # Assert
     assert rebuilt["skipped"] is False
+
+
+def test_rescale_offsets_scales_by_target_over_realised_with_fallback() -> None:
+    # Arrange
+    offsets = np.array([[0.0, 1.0, 2.0]])
+    realised = np.array([[50.0, 0.0, 10.0]])
+    targets = np.array([[100.0, 10.0, 0.0]])
+    fallback = np.array([[9.0, 8.0, 7.0]])
+    # Act
+    out = mod.rescale_offsets(offsets, realised, targets, fallback)
+    # Assert
+    assert out[0].tolist() == pytest.approx([np.log(2.0), 8.0, 7.0])
+
+
+def test_same_seed_with_higher_offsets_gives_at_least_as_many_singles(cfg: Config) -> None:
+    # Arrange
+    prep, offsets = _low_rate_design(cfg, duration=5, per_day=1.0)
+    # Act
+    low = mod.simulate(prep.design, offsets, np.random.default_rng(5)).counts
+    high = mod.simulate(prep.design, offsets + 0.5, np.random.default_rng(5)).counts
+    # Assert
+    assert high.sum() > low.sum()
+    assert (high[0] >= low[0]).all()  # day 1: identical uniforms and noise, larger rate
+
+
+def test_bracket_interpolates_once_a_cell_is_seen_on_both_sides() -> None:
+    # Arrange: cell 0 under then over its target, cell 1 only ever under, cell 2 under at 0
+    bracket = mod.Bracket.empty((1, 3))
+    targets = np.array([[100.0, 100.0, 100.0]])
+    fallback = np.array([[7.0, 8.0, 9.0]])
+    # Act
+    bracket.update(np.array([[0.0, 0.0, 0.0]]), np.array([[50.0, 10.0, 0.0]]), targets)
+    one_side = bracket.propose(fallback, targets)
+    bracket.update(np.array([[1.0, -1.0, 1.0]]), np.array([[200.0, 5.0, 300.0]]), targets)
+    both = bracket.propose(fallback, targets)
+    # Assert
+    assert one_side[0].tolist() == [7.0, 8.0, 9.0]
+    assert bracket.lo[0, 1] == 0.0  # a lower offset that is also under the target is not kept
+    assert both[0, 0] == pytest.approx(0.5)  # log(100/50) / log(200/50) = 0.5 of the way
+    assert both[0, 1] == 8.0
+    assert both[0, 2] == pytest.approx(0.5)  # nothing at the low end: midpoint
+
+
+def test_bracket_proposals_stay_inside_the_bracket_margin() -> None:
+    # Arrange: the target sits almost on the high count
+    bracket = mod.Bracket.empty((1, 1))
+    targets = np.array([[199.0]])
+    bracket.update(np.array([[0.0]]), np.array([[50.0]]), targets)
+    bracket.update(np.array([[1.0]]), np.array([[200.0]]), targets)
+    # Act
+    out = bracket.propose(np.array([[5.0]]), targets)
+    # Assert
+    assert out[0, 0] == pytest.approx(1.0 - mod.BRACKET_MARGIN)
+
+
+def test_max_daily_rate_caps_the_singles_of_one_circuit_day(cfg: Config) -> None:
+    # Arrange: a huge offset would give thousands of singles a day without the cap
+    prep, offsets = _low_rate_design(cfg, duration=5, per_day=1.0)
+    capped = dataclasses.replace(prep.design, max_log_rate=float(np.log(3.0)), noise_sd=0.0)
+    # Act
+    counts = mod.simulate(capped, offsets + 30.0, np.random.default_rng(2)).counts
+    # Assert
+    assert counts.max() < 20
+    assert counts.mean() == pytest.approx(3.0, rel=0.2)
