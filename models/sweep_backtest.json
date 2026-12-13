@@ -1,0 +1,53 @@
+{
+  "M4": {
+    "scenario": "B_day_ahead",
+    "n_days": 731,
+    "singles": 87239,
+    "captured": 24192,
+    "hidden_singles": 15068,
+    "hidden_captured": 10114,
+    "coverage_all": 0.2773071676658375,
+    "coverage_hidden": 0.6712237855057075,
+    "avg_circuits_swept": 24.316005471956224,
+    "days_with_work": 275,
+    "thresholds": {
+      "risk_threshold": 0.2,
+      "radius_miles": 5.0,
+      "storm_threshold": 0.2
+    }
+  },
+  "M5": {
+    "scenario": "B_day_ahead",
+    "n_days": 731,
+    "singles": 87239,
+    "captured": 25557,
+    "hidden_singles": 15068,
+    "hidden_captured": 9574,
+    "coverage_all": 0.29295383945253844,
+    "coverage_hidden": 0.6353862490045129,
+    "avg_circuits_swept": 28.59781121751026,
+    "days_with_work": 275,
+    "thresholds": {
+      "risk_threshold": 0.2,
+      "radius_miles": 5.0,
+      "storm_threshold": 0.2
+    }
+  },
+  "M5_cov50": {
+    "scenario": "B_day_ahead",
+    "n_days": 731,
+    "singles": 87239,
+    "captured": 22734,
+    "hidden_singles": 15068,
+    "hidden_captured": 8393,
+    "coverage_all": 0.2605944589002625,
+    "coverage_hidden": 0.5570082293602336,
+    "avg_circuits_swept": 24.053351573187413,
+    "days_with_work": 275,
+    "thresholds": {
+      "risk_threshold": 0.2,
+      "radius_miles": 5.0,
+      "storm_threshold": 0.2
+    }
+  }
+}

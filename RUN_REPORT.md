@@ -9,12 +9,12 @@
 | 3 | Weather ingest (ASOS, NBS) | done |
 | 4 | Targets and M1–M3 | done |
 | 5 | Synthetic layer | done |
-| 6 | M4, M5 and sweep | in progress (`train-circuit` running on the recalibrated synthetic layer) |
+| 6 | M4, M5 and sweep | done |
 | 7 | App | in progress (all pages built and tested on fixtures; real-data review pending) |
 | 8 | Polish | pending |
 
-**Next step:** `train-circuit` (log: `logs/train_circuit2.log`), then `app-data`, the visual
-review of the app on real data, and the final results below.
+**Next step:** `app-data` on real data, commit `data/app`, the visual review of the app, then
+the final results below.
 
 Build approach: one coordinating session hands self-contained modules to subagents (Haiku for
 well-specified modules, Sonnet for leakage-critical ones), reviews each, runs the hook and commits.
@@ -113,6 +113,28 @@ Network smoke tests (`pytest -m network`): 5 of 5 passed.
 - To keep calibration converging, the expected singles of one circuit-day are capped at 30
   (`max_daily_rate`), the simulation replays the same random numbers each iteration, and
   offsets are updated inside a per-cell bracket.
+
+## Milestone 6 summary (M4, M5, sweep; SYNTHETIC circuit layer)
+
+Test period 2024–2025, 844,305 circuit-days, 6.7% with at least one single. Tuning: 60 Optuna
+trials each on all positives plus 20% of negatives, folds 2021–2023; M5_cov50 reuses M5's
+parameters with AMI masked on half the circuits.
+
+| Model | PR-AUC (default params) | ROC-AUC | Brier | Top-5% capture | Hidden singles, top-5% |
+|---|---|---|---|---|---|
+| M4, no AMI | 0.242 (0.247) | 0.765 | 0.0574 | 0.184 | 0.129 |
+| M5_cov50, AMI on half | 0.248 (0.251) | 0.773 | 0.0575 | 0.196 | 0.140 |
+| M5, AMI everywhere | 0.256 (0.258) | 0.780 | 0.0570 | 0.209 | 0.148 |
+
+- AMI uplift (M5 − M4): +0.013 PR-AUC, +0.025 top-5% capture. Built into the generator.
+- Tuned vs default: tuning won in CV (M4 0.564 vs 0.559, M5 0.585 vs 0.579) but default
+  parameters scored slightly higher on the test years, as with M1.
+- Sweep backtest (day-ahead, risk ≥ 0.2, 5-mile radius): share of singles on swept circuits
+  M4 27.7%, M5 29.3%, M5_cov50 26.1%; hidden singles 67.1%, 63.5%, 55.7%; 24, 29 and 24
+  circuits swept a day. The sweep uses a fixed risk threshold, so the models sweep different
+  numbers of circuits, and M5 sends crews to AMI-flagged circuits on calm days, away from the
+  storm days where hidden singles occur. Model rankings (table) order as expected; the sweep
+  rule does not, which is worth tuning with real data.
 
 ## Failed downloads
 
