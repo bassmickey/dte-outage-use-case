@@ -55,6 +55,7 @@ HIGHER_IS_BETTER: dict[str, bool] = {
 DEFAULT_TEST_YEARS: tuple[int, ...] = (2024, 2025)
 DEFAULT_TWEEDIE_POWER = 1.5
 _PREDICTION_FLOOR = 1e-9
+_THREADS: dict[str, int] = {"n": 0}  # 0 = automatic; set from config by configure_threads()
 
 _OBJECTIVES: dict[str, tuple[str, str]] = {
     # task -> (LightGBM objective, LightGBM early-stopping metric)
@@ -78,6 +79,17 @@ def is_higher_better(task: str) -> bool:
     return HIGHER_IS_BETTER[task]
 
 
+def configure_threads(cfg: Config) -> int:
+    """Apply ``tuning.num_threads`` (0 = automatic) to every later LightGBM fit; returns it."""
+    _THREADS["n"] = max(0, int(cfg.get("tuning.num_threads", 0) or 0))
+    return _THREADS["n"]
+
+
+def num_threads() -> int:
+    """LightGBM thread count: the configured value, else ``min(4, cpu_count)``."""
+    return _THREADS["n"] or min(4, os.cpu_count() or 1)
+
+
 def default_params(task: str) -> dict[str, Any]:
     """Sensible deterministic LightGBM parameters for ``task`` (also the tuning baseline)."""
     _check_task(task)
@@ -97,7 +109,7 @@ def default_params(task: str) -> dict[str, Any]:
         "seed": 42,
         "deterministic": True,
         "force_row_wise": True,
-        "num_threads": min(4, os.cpu_count() or 1),
+        "num_threads": num_threads(),
         "verbosity": -1,
     }
     if task == "tweedie":
@@ -284,6 +296,7 @@ def tune(
     folds and writes ``models/{name}_best_params.json`` and ``models/{name}_trials.csv``.
     """
     _check_task(task)
+    configure_threads(cfg)
     n_trials = int(cfg.get("tuning.n_trials"))
     timeout_s = float(cfg.get("tuning.timeout_minutes")) * 60.0
     seed = int(cfg.get("tuning.seed"))

@@ -395,3 +395,20 @@ def test_calibrated_classifier_save_load_round_trip(tmp_path: Path) -> None:
     assert np.array_equal(model.predict(X[~train]), loaded.predict(X[~train]))
     assert np.array_equal(model.predict_raw(X[~train]), loaded.predict_raw(X[~train]))
     assert np.all((loaded.predict(X) >= 0) & (loaded.predict(X) <= 1))
+
+
+def test_configure_threads_applies_config_and_zero_means_automatic(cfg: Config) -> None:
+    # Arrange
+    auto = Config(
+        settings={**cfg.settings, "tuning": {**cfg.get("tuning"), "num_threads": 0}},
+        synthetic=cfg.synthetic,
+        root=cfg.root,
+    )
+    # Act
+    one = tuning.configure_threads(cfg)
+    params_one = tuning.default_params("binary")
+    zero = tuning.configure_threads(auto)
+    params_auto = tuning.default_params("binary")
+    # Assert
+    assert one == 1 and params_one["num_threads"] == 1
+    assert zero == 0 and 1 <= params_auto["num_threads"] <= 4

@@ -134,6 +134,7 @@ tuning:
   seed: 42
   early_stopping_rounds: 50
   max_boost_rounds: 2000
+  num_threads: 0  # LightGBM threads; 0 = min(4, CPU count). Tests use 1 (tiny data).
 
 dte:
   # DTE Electric service territory counties and the share of each county's customers DTE serves.
