@@ -1,17 +1,17 @@
 """Crew Plan (SYNTHETIC circuits, REAL county forecast): work areas ranked by expected work, a
 ranked sweep list for each, and the plain-language reason a circuit is on the list.
 
-Work areas are the counties whose day-ahead outage probability is at or above the storm
-threshold (the real county model). Circuit locations, risks, condition records and AMI signals
-are synthetic. The truck-roll cost is a placeholder until the user enters their own figure.
-Home reuses the helpers here for its top-10 table and its sweep count.
+Work areas are the DTE-territory counties whose day-ahead outage probability is at or above
+the storm threshold (the real county model). Circuit locations, risks, condition records and
+AMI signals are synthetic. The truck-roll cost is a placeholder until the user enters their
+own figure. Home reuses the helpers here for its top-10 table and its sweep count.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 import numpy as np
@@ -285,17 +285,24 @@ def assign_areas(sweep: pd.DataFrame, circuits: pd.DataFrame, work: pd.DataFrame
 
 
 def area_summary(
-    county_day: pd.DataFrame, sweep: pd.DataFrame, storm_threshold: float
+    county_day: pd.DataFrame,
+    sweep: pd.DataFrame,
+    storm_threshold: float,
+    territory: Iterable[str] | None = None,
 ) -> pd.DataFrame:
     """One row per work-area county, ranked by expected singles then outage probability.
 
     Columns: county_fips, p_outage, customer_hours_pred, circuits, expected_singles. ``sweep``
-    needs the ``work_area`` column from :func:`assign_areas`.
+    needs the ``work_area`` column from :func:`assign_areas`. With ``territory`` (the counties
+    that have circuits), counties outside the service territory are left out: no crew of this
+    utility works there, so they are not work areas.
     """
-    areas = county_day.loc[
-        county_day["p_day_ahead"] >= storm_threshold,
-        ["county_fips", "p_day_ahead", "customer_hours_pred"],
-    ].rename(columns={"p_day_ahead": "p_outage"})
+    in_area = county_day["p_day_ahead"] >= storm_threshold
+    if territory is not None:
+        in_area &= county_day["county_fips"].isin(set(territory))
+    areas = county_day.loc[in_area, ["county_fips", "p_day_ahead", "customer_hours_pred"]].rename(
+        columns={"p_day_ahead": "p_outage"}
+    )
     totals = sweep.groupby("work_area")["expected_singles"].agg(["size", "sum"])
     totals.columns = ["circuits", "expected_singles"]
     out = areas.merge(totals, left_on="county_fips", right_index=True, how="left")
@@ -595,7 +602,9 @@ def _content() -> None:
     sweep = with_context(
         sweep, condition_frame(day, stamp), county_day, counts, int(ami["window_days"])
     )
-    summary = area_summary(county_day, sweep, settings["storm_threshold"])
+    summary = area_summary(
+        county_day, sweep, settings["storm_threshold"], territory=circuits["county_fips"]
+    )
     avoided = avoided_trips(
         sweep,
         cost_per_truck_roll=cost_argument(cost, settings["cost"]),
@@ -607,7 +616,7 @@ def _content() -> None:
         common.kpi(
             "Work areas",
             fmt_int(len(summary)),
-            f"counties with a {fmt_pct(settings['storm_threshold'])}+ chance of outages",
+            f"DTE counties with a {fmt_pct(settings['storm_threshold'])}+ chance of outages",
         )
     with kpis[1]:
         common.kpi(
@@ -631,7 +640,10 @@ def _content() -> None:
 
     st.subheader("Work areas, ranked by expected work")
     if summary.empty:
-        st.info("No county reaches the storm threshold on this day, so there is nothing to sweep.")
+        st.info(
+            "No county in the DTE territory reaches the storm threshold on this day, "
+            "so there is nothing to sweep."
+        )
     else:
         st.dataframe(area_table(summary, names), hide_index=True, width="stretch")
         export = sweep_frame(sweep, names)

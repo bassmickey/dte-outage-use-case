@@ -1,0 +1,44 @@
+{
+  "best_cv_score": 0.5755906549186801,
+  "best_params": {
+    "bagging_fraction": 0.7454405040879158,
+    "bagging_freq": 1,
+    "deterministic": true,
+    "feature_fraction": 0.5376540566046608,
+    "force_row_wise": true,
+    "lambda_l1": 7.346734082175429e-05,
+    "lambda_l2": 2.485818727990108e-05,
+    "learning_rate": 0.022266464588126474,
+    "max_depth": 12,
+    "metric": "average_precision",
+    "min_child_samples": 46,
+    "num_leaves": 124,
+    "num_threads": 4,
+    "objective": "binary",
+    "scale_pos_weight": 22.191319885390264,
+    "seed": 42,
+    "verbosity": -1
+  },
+  "default_cv_score": 0.5709625126465846,
+  "folds": [
+    {
+      "n_train": 207378,
+      "n_valid": 103883,
+      "validation_year": 2021
+    },
+    {
+      "n_train": 311261,
+      "n_valid": 102630,
+      "validation_year": 2022
+    },
+    {
+      "n_train": 413891,
+      "n_valid": 109320,
+      "validation_year": 2023
+    }
+  ],
+  "median_best_iteration": 426,
+  "n_trials": 60,
+  "name": "m5_base",
+  "task": "binary"
+}

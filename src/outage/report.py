@@ -486,8 +486,9 @@ def _ceiling_section(circuit: Mapping[str, Any]) -> list[str]:
         "",
         f"Scored on {_count(block.get('n_rows'))} test circuit-days with base rate "
         f"{_score(block.get('base_rate'))}. The ceiling uses the hidden condition and incipient "
-        "state that no model sees, so the gap between M4 or M5 and these rows is what unobserved "
-        "condition still costs in this synthetic world, not a target to chase.",
+        "state that no model sees. The gap between M4 or M5 and the day-ahead row is what that "
+        "hidden state and model error still cost in this synthetic world; the gap between the "
+        "two rows is forecast error. Neither is a target to chase.",
     ]
     return lines
 

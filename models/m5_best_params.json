@@ -1,43 +1,43 @@
 {
-  "best_cv_score": 0.5851184143086766,
+  "best_cv_score": 0.575777797611996,
   "best_params": {
-    "bagging_fraction": 0.6817551657365114,
+    "bagging_fraction": 0.9892029706152711,
     "bagging_freq": 1,
     "deterministic": true,
-    "feature_fraction": 0.5982337480728673,
+    "feature_fraction": 0.6512494739386914,
     "force_row_wise": true,
-    "lambda_l1": 0.00017650455225892654,
-    "lambda_l2": 4.339898756609622e-06,
-    "learning_rate": 0.07899644428086017,
+    "lambda_l1": 2.7704688871112323e-08,
+    "lambda_l2": 1.0289766624799632e-07,
+    "learning_rate": 0.0458483342841586,
     "max_depth": 12,
     "metric": "average_precision",
-    "min_child_samples": 90,
+    "min_child_samples": 335,
     "num_leaves": 55,
     "num_threads": 4,
     "objective": "binary",
-    "scale_pos_weight": 33.924350805387185,
+    "scale_pos_weight": 16.369107296966277,
     "seed": 42,
     "verbosity": -1
   },
-  "default_cv_score": 0.5791767921155719,
+  "default_cv_score": 0.5695426886172081,
   "folds": [
     {
-      "n_train": 207132,
-      "n_valid": 104014,
+      "n_train": 207378,
+      "n_valid": 103883,
       "validation_year": 2021
     },
     {
-      "n_train": 311146,
-      "n_valid": 102766,
+      "n_train": 311261,
+      "n_valid": 102630,
       "validation_year": 2022
     },
     {
-      "n_train": 413912,
-      "n_valid": 110089,
+      "n_train": 413891,
+      "n_valid": 109320,
       "validation_year": 2023
     }
   ],
-  "median_best_iteration": 137,
+  "median_best_iteration": 329,
   "n_trials": 60,
   "name": "m5",
   "task": "binary"

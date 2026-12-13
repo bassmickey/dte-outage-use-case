@@ -74,10 +74,15 @@ Every model is tuned with Optuna on expanding-window cross-validation over 2019â
 | How much of the perfect-forecast skill survives? | 85% with day-ahead forecasts, 79% with two-day forecasts |
 | Customer-hours error (M2, real) | MAE 2,461 vs 3,902 for climatology |
 | Clean-up tail length (M3, real) | MAE 2.0 h vs 2.3 h for the median; 80% of events have no tail |
-| Circuit singles without / with AMI (M4 / M5, **synthetic**) | PR-AUC 0.242 / 0.256; each day's top 5% of circuits catch 18% / 21% of singles |
-| Singles caught on swept circuits (backtest, **synthetic**) | M4 28%, M5 29% of all singles; 67% / 64% of singles hidden behind a larger outage |
+| Circuit singles without / with AMI (M4 / M5, **synthetic**) | PR-AUC 0.247 / 0.256; each day's top 5% of circuits catch 18% / 19% of singles |
+| What circuit condition adds (**synthetic**) | +0.012 PR-AUC without AMI (M4_base 0.235 â†’ M4 0.247), +0.001 with AMI; within tuning noise |
+| How high could it go? (generator ceiling, **synthetic**) | 0.302 PR-AUC with day-ahead weather and all hidden truth; perfect condition knowledge is worth about 0.012 of it, hidden incipient faults 0.068 |
+| Singles caught on swept circuits (backtest, **synthetic**) | M4 22%, M5 30% of all singles; 49% / 69% of singles hidden behind a larger outage |
 
-Details, tuned-vs-default scores and best parameters: `RUN_REPORT.md` (Results).
+In this synthetic world, condition (trim cycle, regrowth, equipment age) barely raises the day-ahead
+ceiling. It changes slowly, and a circuit's recent outage history already carries most of it. The
+size of the condition effect is a generator setting, so treat this as a method, not a finding about
+DTE. Details: `RUN_REPORT.md` (Results) and `docs/MODEL_PERFORMANCE.md`.
 
 ## Run on Windows
 

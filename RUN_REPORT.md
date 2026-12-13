@@ -17,19 +17,17 @@
 
 | # | Milestone | Status |
 |---|---|---|
-| P0 | Rebuild data in a fresh container (census, Storm Events, EAGLE-I 2018–2025, weather) | done except NBS forecasts (running) |
+| P0 | Rebuild data in a fresh container (census, Storm Events, EAGLE-I 2018–2025, weather) | done |
 | P1 | Research: `docs/circuit_condition_research.md` (+ `docs/research/`) | done |
 | P2 | R² in regression metrics; `perf-report` writes `docs/MODEL_PERFORMANCE.md` | done |
 | P3 | Real condition data: NLCD canopy (MRLC WCS), ACS year built (summary file) | done |
-| P4 | Time-varying synthetic condition layer, wired into singles and AMI | code done (a53fbc6); calibration runs after train-county |
-| P5 | Condition features, five-model ablation, generator ceiling | code done (a53fbc6); training pending |
-| P6 | Planner UI (Tomorrow, Storm Outlook, Crew Plan, Circuit Condition, AMI Alerts, About), top navigation | code done (a53fbc6); app tables pending |
-| P7 | Docs, CI, fast-forward `main` | README, CLAUDE.md, plan addendum done; results pending |
+| P4 | Time-varying synthetic condition layer, wired into singles and AMI | done; 91 of 91 county-years within ±10% |
+| P5 | Condition features, five-model ablation, generator ceiling | done (Results, Phase 2) |
+| P6 | Planner UI (Tomorrow, Storm Outlook, Crew Plan, Circuit Condition, AMI Alerts, About), top navigation | done; reviewed in headless Chromium |
+| P7 | Docs, CI, fast-forward `main` | done once CI is green on the final commit |
 
-**Next step:** when the NBS download finishes, a background chain runs `train-county` then
-`synth` (logs `logs/train_county.log`, `logs/synth.log`). Then check calibration (every
-county-year within ±10%), run `train-circuit → perf-report → app-data`, review the pages in
-headless Chromium and fill in Results.
+**Next step:** none planned. Possible follow-ups: make the ceiling decomposition below a
+pipeline output; test how sensitive the condition result is to `b_veg` and `b_equip`.
 
 ### Data sources per circuit field (Phase 2)
 
@@ -205,6 +203,76 @@ None yet. Failures are appended to `logs/failed_downloads.tsv` with URL and targ
 
 ## Results
 
+### Phase 2: does circuit condition raise the ceiling? (SYNTHETIC circuit layer)
+
+All five circuit models share one tuning budget (60 Optuna trials on a sample with 20% of the
+negatives, then a full-data fit and isotonic calibration). They are scored on 844,305 test
+circuit-days, of which 6.8% have a single.
+
+| Model | Features | PR-AUC | ROC-AUC | Brier | Top-5% capture | Hidden top-5% |
+|---|---|---|---|---|---|---|
+| M4_base | weather, static circuit, history | 0.235 | 0.762 | 0.0590 | 0.175 | 0.100 |
+| M4 | + 12 condition features | 0.247 | 0.765 | 0.0588 | 0.180 | 0.119 |
+| M5_base | M4_base + AMI | 0.255 | 0.773 | 0.0581 | 0.184 | 0.108 |
+| M5 | M4 + AMI | 0.256 | 0.774 | 0.0578 | 0.193 | 0.133 |
+| M5_cov50 | M5 at 50% AMI coverage | 0.254 | 0.770 | 0.0578 | 0.189 | 0.129 |
+
+**Condition uplift.** +0.012 PR-AUC and +0.5 pp top-5% capture without AMI. With AMI it is
++0.001 PR-AUC and +0.9 pp capture. On singles hidden behind a larger outage it is +1.9 pp
+(without AMI) and +2.5 pp (with AMI). The uplift is about the same size as the tuning noise:
+with default parameters it is +0.003 PR-AUC without AMI and −0.005 with AMI.
+
+**Generator ceiling** (evaluation only). The generator's own expected rate, with all hidden
+truth, reaches PR-AUC 0.430 with observed weather and 0.302 with day-ahead weather. So M5 gets
+85% of the way to the day-ahead ceiling. The jump from 0.302 to 0.430 is forecast error, which
+no circuit data can recover.
+
+**Where the day-ahead ceiling comes from.** This was a one-off evaluation in the session
+scratchpad, not a pipeline step. It recomputes the hidden expected rate with each piece of
+hidden truth removed, scored on the same test days:
+
+| Hidden information removed | Ceiling PR-AUC | Within-day top-5% capture |
+|---|---|---|
+| nothing | 0.302 | 0.304 |
+| condition known a year late | 0.300 | 0.301 |
+| condition frozen at each circuit's own mean (no trim timing, no aging) | 0.300 | 0.302 |
+| all condition (fleet mean for every circuit) | 0.291 | 0.297 |
+| incipient-fault state (what AMI partly reveals) | 0.234 | 0.184 |
+| incipient state and all condition | 0.223 | 0.176 |
+
+Perfect, daily knowledge of the true condition is worth about 0.012 PR-AUC on the day-ahead
+ceiling. Its time variation (trim timing, regrowth, aging and replacement within the test
+years) is worth about 0.003. On the condition log-rate terms, the spread across circuit-days is
+0.28; the spread within a circuit over the test years is only 0.04. The county weather term,
+for comparison, spreads 0.60. Condition mostly tells you *which* circuits are weak, and the
+circuit's own past singles already tell the models that. Incipient faults are the only hidden
+state with large day-to-day value: +0.068 PR-AUC and +12 pp capture. AMI shows them only in
+part, because 40% are detectable and meter data ends at D−2.
+
+**Before → after.** Phase 1 had static `pole_age_yrs` and `years_since_trim`. There, M4 scored
+0.242 PR-AUC with top-5% capture 0.184, and M5 scored 0.256 with 0.209. Phase 2 regenerates the
+synthetic world, so the numbers are not like for like: M4 0.247 / 0.180, M5 0.256 / 0.193. In
+the sweep backtest, M4 now catches 22% of singles (Phase 1: 28%) and M5 30% (29%). At the same
+0.20 risk threshold, M4 now sweeps 17.6 circuits a day against M5's 29.0. Real data is
+unchanged: M1 day-ahead PR-AUC 0.395, skill retained 0.848, M3 MAE 1.99 h.
+
+**R² (new).** M2 customer-hours R² is 0.04 on the raw scale and −0.55 on the log1p scale
+(day-ahead). The Tweedie model predicts the mean, which on most county-days sits well above the
+typical small outcome. The singles proxy reaches 0.63 raw and 0.53 log1p, and M3 tail length
+0.11 raw and 0.34 log1p. Full tables: `docs/MODEL_PERFORMANCE.md`.
+
+**How much of this answer is real?** Real inputs: county weather and its forecast error, which
+sets the 0.43 → 0.30 gap; the canopy around each circuit; local housing age; and DTE's
+fleet-wide trim and pole figures. Synthetic: how strongly condition moves the single rate
+(`b_veg` 0.50, `b_veg_wind` 0.25, `b_equip` 0.25, `b_health`), the regrowth and hazard curves,
+and the incipient-fault process. These are anchored to the published shares and ratios in the
+research doc, but the size of the condition effect is a generator setting. One finding is
+structural and likely to carry over to real data: condition changes slowly, so a circuit's
+recent outage history already absorbs most of it. The exact size of the uplift does not carry
+over.
+
+### Phase 1 (county models unchanged in Phase 2)
+
 All scores are on the 2024–2025 test period, which was never used for tuning, early stopping
 or calibration. Training years 2019–2023 (2018 dropped: EAGLE-I coverage 52%). Every model:
 60 Optuna trials (TPE, median pruner), expanding-window CV with validation years 2021–2023.
@@ -239,7 +307,7 @@ earlier run let each trial score at its own power, which made trials incomparabl
 **M3, event tail length (real data, 7,052 test events).** MAE 1.99 h vs 2.27 h for the county
 and overall medians. 79.5% of events have a zero tail, so both medians are 0 and identical.
 
-**M4/M5, circuit single outage (SYNTHETIC circuit layer).** PR-AUC M4 0.242, M5_cov50 0.248,
+**M4/M5, circuit single outage (SYNTHETIC circuit layer, Phase 1 generator).** PR-AUC M4 0.242, M5_cov50 0.248,
 M5 0.256; top-5% capture 0.184 / 0.196 / 0.209; hidden-single top-5% capture 0.129 / 0.140 /
 0.148 (details and the sweep backtest in the Milestone 6 summary). The AMI uplift is designed
 into the generator (Milestone 5 summary explains the coefficient change and the D−2 cap).

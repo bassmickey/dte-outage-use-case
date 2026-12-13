@@ -1150,6 +1150,18 @@ def test_area_summary_ranks_work_areas_by_expected_singles_and_keeps_empty_ones(
     assert summary["expected_singles"].tolist() == pytest.approx([1.4, 0.4, 0.0])
 
 
+def test_area_summary_leaves_out_counties_outside_the_territory():
+    # Arrange
+    county_day, sweep = _area_inputs()
+    county_day.loc[len(county_day)] = ["9", 0.95, 1.0]  # at risk, but no circuit of ours there
+
+    # Act
+    summary = planner.area_summary(county_day, sweep, storm_threshold=0.5, territory=["1", "2"])
+
+    # Assert
+    assert list(summary["county_fips"]) == ["1", "2"]
+
+
 def test_area_table_formats_each_column_with_county_names():
     # Arrange
     county_day, sweep = _area_inputs()

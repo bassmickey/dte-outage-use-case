@@ -37,43 +37,41 @@ Skill retained = (model − climatology) / (perfect − climatology). It is the 
 
 | Target | Scenario | MAE | Default-params MAE | Deviance | R² (raw) | R² (log1p) |
 |---|---|---|---|---|---|---|
-| Customer-hours (Tweedie) | Perfect forecast | 2,445.673 | 2,339.176 | 137.976 | – | – |
-| Customer-hours (Tweedie) | Day-ahead | 2,460.736 | 2,348.875 | 138.825 | – | – |
-| Customer-hours (Tweedie) | Two days ahead | 2,562.880 | 2,393.025 | 133.741 | – | – |
-| Customer-hours (Tweedie) | Climatology (county × month) | 3,902.345 | – | 241.502 | – | – |
-| Singles proxy (Poisson) | Perfect forecast | 2.168 | 2.177 | 2.389 | – | – |
-| Singles proxy (Poisson) | Day-ahead | 2.175 | 2.193 | 2.352 | – | – |
-| Singles proxy (Poisson) | Two days ahead | 2.215 | 2.225 | 2.400 | – | – |
-| Singles proxy (Poisson) | Climatology (county × month) | 2.470 | – | 3.140 | – | – |
+| Customer-hours (Tweedie) | Perfect forecast | 2,445.673 | 2,339.176 | 137.976 | 0.047 | -0.747 |
+| Customer-hours (Tweedie) | Day-ahead | 2,460.736 | 2,348.875 | 138.825 | 0.041 | -0.547 |
+| Customer-hours (Tweedie) | Two days ahead | 2,562.880 | 2,393.025 | 133.741 | 0.022 | -0.649 |
+| Customer-hours (Tweedie) | Climatology (county × month) | 3,902.345 | – | 241.502 | -0.338 | -0.817 |
+| Singles proxy (Poisson) | Perfect forecast | 2.168 | 2.177 | 2.389 | 0.624 | 0.529 |
+| Singles proxy (Poisson) | Day-ahead | 2.175 | 2.193 | 2.352 | 0.626 | 0.532 |
+| Singles proxy (Poisson) | Two days ahead | 2.215 | 2.225 | 2.400 | 0.620 | 0.515 |
+| Singles proxy (Poisson) | Climatology (county × month) | 2.470 | – | 3.140 | 0.526 | 0.401 |
 
 Customer-hours are heavy-tailed, so R² is shown on the raw scale and on the log1p scale (log1p of the outcome against log1p of the prediction). The raw R² is driven by the few largest outages; the log1p R² gives the typical outage about as much weight as the large ones.
-
-R² is not in this metrics file: re-run `python -m outage train-county` to compute R².
 
 ## Tail length M3 (real data)
 
 | Model | MAE (hours) | R² (raw) | R² (log1p) |
 |---|---|---|---|
-| Tuned tail model | 1.991 | – | – |
-| Default tail model | 1.993 | – | – |
-| County median | 2.271 | – | – |
-| Overall median | 2.271 | – | – |
+| Tuned tail model | 1.991 | 0.113 | 0.341 |
+| Default tail model | 1.993 | 0.112 | 0.359 |
+| County median | 2.271 | -0.040 | -0.202 |
+| Overall median | 2.271 | -0.040 | -0.202 |
 
 Test events: 7,052. The tail runs from when customers out falls below 10% of the peak until the event ends. Baselines are the training median tail of the same county and the overall training median.
 
-R² is not in this metrics file: re-run `python -m outage train-county` to compute R².
-
-## Circuit models M4 and M5 (SYNTHETIC)
+## Circuit models (SYNTHETIC)
 
 Circuit, single-outage and AMI data are synthetic, generated from real weather and calibrated to real county totals.
 
 ### Scores
 
-| Model | Test rows | PR-AUC | ROC-AUC | Brier | Base rate |
-|---|---|---|---|---|---|
-| M4 · without AMI | 844,305 | 0.242 | 0.765 | 0.057 | 0.067 |
-| M5 · with AMI | 844,305 | 0.256 | 0.780 | 0.057 | 0.067 |
-| M5 · 50% AMI | 844,305 | 0.248 | 0.773 | 0.057 | 0.067 |
+| Model | Test rows | PR-AUC | ROC-AUC | Brier | Base rate | Top-5% capture |
+|---|---|---|---|---|---|---|
+| M4 base · no AMI, no condition | 844,305 | 0.235 | 0.762 | 0.059 | 0.068 | 0.175 |
+| M4 · no AMI, condition | 844,305 | 0.247 | 0.765 | 0.059 | 0.068 | 0.180 |
+| M5 base · AMI, no condition | 844,305 | 0.255 | 0.773 | 0.058 | 0.068 | 0.184 |
+| M5 · AMI and condition | 844,305 | 0.256 | 0.774 | 0.058 | 0.068 | 0.193 |
+| M5 · 50% AMI and condition | 844,305 | 0.254 | 0.770 | 0.058 | 0.068 | 0.189 |
 
 ### Top-k capture
 
@@ -81,9 +79,11 @@ Share of all singles caught by sweeping the top 1%, 5% or 10% of circuits, ranke
 
 | Model | All: top 1% | All: top 5% | All: top 10% | Hidden: top 1% | Hidden: top 5% | Hidden: top 10% |
 |---|---|---|---|---|---|---|
-| M4 · without AMI | 0.057 | 0.184 | 0.286 | 0.031 | 0.129 | 0.204 |
-| M5 · with AMI | 0.060 | 0.209 | 0.337 | 0.035 | 0.148 | 0.244 |
-| M5 · 50% AMI | 0.060 | 0.196 | 0.310 | 0.029 | 0.140 | 0.223 |
+| M4 base · no AMI, no condition | 0.057 | 0.175 | 0.273 | 0.033 | 0.100 | 0.193 |
+| M4 · no AMI, condition | 0.061 | 0.180 | 0.279 | 0.034 | 0.119 | 0.206 |
+| M5 base · AMI, no condition | 0.060 | 0.184 | 0.298 | 0.033 | 0.108 | 0.204 |
+| M5 · AMI and condition | 0.062 | 0.193 | 0.306 | 0.043 | 0.133 | 0.218 |
+| M5 · 50% AMI and condition | 0.062 | 0.189 | 0.293 | 0.040 | 0.129 | 0.206 |
 
 ### Uplift
 
@@ -93,10 +93,35 @@ The AMI uplift is designed into the synthetic data, so it shows what AMI could a
 
 | Item | Value |
 |---|---|
-| pr_auc_delta | 0.013 |
-| capture_top_5pct_delta | 0.025 |
+| pr_auc_delta | 0.010 |
+| capture_top_5pct_delta | 0.013 |
 
-Notes from the metrics file: synthetic circuit layer; AMI uplift is built into the generator.
+**Condition uplift** (SYNTHETIC)
+
+Each column is the model with condition features minus the same model without them, on the test period. A Brier change below zero means the condition features lower the error. Capture changes are in percentage points of all singles or hidden singles.
+
+| Change | M4 − M4 base | M5 − M5 base |
+|---|---|---|
+| PR-AUC | +0.012 | +0.001 |
+| ROC-AUC | +0.003 | +0.002 |
+| Brier (lower is better) | -0.000 | -0.000 |
+| Top-1% capture (all singles) | +0.003 | +0.002 |
+| Top-5% capture (all singles) | +0.005 | +0.009 |
+| Top-10% capture (all singles) | +0.007 | +0.008 |
+| Top-1% capture (hidden) | +0.000 | +0.010 |
+| Top-5% capture (hidden) | +0.019 | +0.025 |
+| Top-10% capture (hidden) | +0.012 | +0.014 |
+
+**Generator ceiling** (evaluation only, SYNTHETIC)
+
+| Expected rate | PR-AUC | ROC-AUC |
+|---|---|---|
+| Observed weather | 0.430 | 0.840 |
+| Day-ahead forecast weather | 0.302 | 0.804 |
+
+Scored on 844,305 test circuit-days with base rate 0.068. The ceiling uses the hidden condition and incipient state that no model sees. The gap between M4 or M5 and the day-ahead row is what that hidden state and model error still cost in this synthetic world; the gap between the two rows is forecast error. Neither is a target to chase.
+
+Notes from the metrics file: synthetic circuit layer; AMI and condition uplifts are built into the generator.
 
 ## Sweep backtest (SYNTHETIC)
 
@@ -106,13 +131,13 @@ Backtest of the circuit sweep on the synthetic singles, with the thresholds used
 |---|---|---|---|
 | scenario | B_day_ahead | B_day_ahead | B_day_ahead |
 | n_days | 731 | 731 | 731 |
-| singles | 87,239 | 87,239 | 87,239 |
-| captured | 24,192 | 25,557 | 22,734 |
-| hidden_singles | 15,068 | 15,068 | 15,068 |
-| hidden_captured | 10,114 | 9,574 | 8,393 |
-| coverage_all | 0.277 | 0.293 | 0.261 |
-| coverage_hidden | 0.671 | 0.635 | 0.557 |
-| avg_circuits_swept | 24.316 | 28.598 | 24.053 |
+| singles | 88,839 | 88,839 | 88,839 |
+| captured | 19,518 | 26,901 | 27,288 |
+| hidden_singles | 15,689 | 15,689 | 15,689 |
+| hidden_captured | 7,658 | 10,900 | 11,314 |
+| coverage_all | 0.220 | 0.303 | 0.307 |
+| coverage_hidden | 0.488 | 0.695 | 0.721 |
+| avg_circuits_swept | 17.573 | 29.010 | 30.047 |
 | days_with_work | 275 | 275 | 275 |
 | thresholds.risk_threshold | 0.200 | 0.200 | 0.200 |
 | thresholds.radius_miles | 5.000 | 5.000 | 5.000 |
@@ -125,8 +150,8 @@ Backtest of the circuit sweep on the synthetic singles, with the thresholds used
 | Calibration passed | yes |
 | County-years within tolerance | 91 of 91 |
 | Tolerance | 0.100 |
-| Worst absolute deviation | 0.097 |
-| Iterations | 9 |
+| Worst absolute deviation | 0.088 |
+| Iterations | 13 |
 
 ## Sources
 
