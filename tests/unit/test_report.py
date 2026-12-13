@@ -600,7 +600,7 @@ def test_calibration_without_file_says_how_to_produce_it(cfg):
 # ----------------------------------------------------------------- committed real files
 
 
-def test_committed_metric_shapes_render_pr_auc_without_dashes(cfg):
+def test_committed_metrics_render_scores_and_r2_without_dashes(cfg):
     # Arrange
     for name in REAL_FILES:
         shutil.copyfile(REPO_MODELS / name, cfg.models_dir / name)
@@ -625,4 +625,6 @@ def test_committed_metric_shapes_render_pr_auc_without_dashes(cfg):
     m4 = _row(_section(text, "## Circuit models"), report.CIRCUIT_LABELS["M4"])
     assert m4[2] == f"{circuit['models']['M4']['pr_auc']:.3f}"
     assert "Calibration passed | yes" in text
-    assert RERUN_R2 in text
+    assert RERUN_R2 not in text
+    hours = county["m2"]["customer_hours"]["B_day_ahead"]
+    assert f"| {hours['r2']:,.3f} | {hours['r2_log1p']:,.3f} |" in _section(text, "### M2")
