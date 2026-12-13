@@ -1,0 +1,522 @@
+"""Streamlit pages run end to end with AppTest on the fixture world (and on broken copies).
+
+Every page file in ``app/`` is executed; the checks cover banners, the footer, the model and AMI
+coverage controls, the date-range limit and what each page shows when a table or the whole data
+folder is missing.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+from outage.config import REPO_ROOT
+from outage.contracts import APP_FILES, APP_METRICS
+from outage.ui import data as ui
+from outage.ui import format as fmt
+from outage.ui.views import ami as ami_view
+from outage.ui.views import planner, statewide
+
+pytestmark = pytest.mark.integration
+
+APP_ROOT = REPO_ROOT / "app"
+PAGE_FILES = {
+    "home": "Home.py",
+    "statewide": "pages/1_Statewide_Outlook.py",
+    "planner": "pages/2_Singles_Planner.py",
+    "ami": "pages/3_AMI_Signals.py",
+    "performance": "pages/4_Model_Performance.py",
+    "about": "pages/5_About_the_Data.py",
+}
+PAGE_TITLES = {
+    "home": "Michigan Outage Outlook",
+    "statewide": "Statewide Outlook",
+    "planner": "Singles Planner",
+    "ami": "AMI Signals",
+    "performance": "Model Performance",
+    "about": "About the Data",
+}
+FOOTER_TEXT = fmt.FOOTER
+KPI_CARD = re.compile(
+    r'<div class="kpi-card"><div class="kpi-label">(?P<label>.*?)</div>'
+    r'<div class="kpi-value">(?P<value>.*?)</div>'
+)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cache():
+    """Streamlit caches are process-wide; clear them around every test."""
+    # Arrange
+    st.cache_data.clear()
+    yield
+    st.cache_data.clear()
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch, fixtures_dir: Path) -> Path:
+    """Point the pages at the committed fixture world."""
+    # Arrange
+    folder = fixtures_dir / "app"
+    monkeypatch.setenv(ui.APP_DIR_ENV, str(folder))
+    return folder
+
+
+@pytest.fixture
+def broken_world(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fixtures_dir: Path
+) -> Callable[..., Path]:
+    """Build a copy of the fixture world with tables dropped or rewritten.
+
+    ``drop`` names tables (or ``metrics.json``); ``transform`` maps a table name to a function
+    that takes the fixture frame and returns the frame to write.
+    """
+
+    def build(
+        drop: tuple[str, ...] = (),
+        transform: dict[str, Callable[[pd.DataFrame], pd.DataFrame]] | None = None,
+        metrics: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    ) -> Path:
+        folder = tmp_path / "app"
+        shutil.copytree(fixtures_dir / "app", folder)
+        for name in drop:
+            (folder / APP_FILES.get(name, name)).unlink()
+        for name, change in (transform or {}).items():
+            path = folder / APP_FILES[name]
+            change(pd.read_parquet(path)).to_parquet(path, index=False)
+        if metrics is not None:
+            path = folder / APP_METRICS
+            edited = metrics(json.loads(path.read_text(encoding="utf-8")))
+            path.write_text(json.dumps(edited), encoding="utf-8")
+        monkeypatch.setenv(ui.APP_DIR_ENV, str(folder))
+        return folder
+
+    return build
+
+
+def run_page(key: str) -> AppTest:
+    """Run one page file on the current app folder."""
+    return AppTest.from_file(str(APP_ROOT / PAGE_FILES[key]), default_timeout=60).run()
+
+
+def markdown_text(at: AppTest) -> str:
+    """Every markdown element's text, joined."""
+    return "\n".join(element.value for element in at.markdown)
+
+
+def kpi_values(at: AppTest) -> dict[str, str]:
+    """Label to value for every KPI card on the page."""
+    found: dict[str, str] = {}
+    for element in at.markdown:
+        match = KPI_CARD.search(element.value)
+        if match:
+            found[match.group("label")] = match.group("value")
+    return found
+
+
+def _info_texts(at: AppTest) -> list[str]:
+    return [element.value for element in at.info]
+
+
+@pytest.mark.parametrize("key", list(PAGE_FILES))
+def test_every_page_renders_with_footer(world: Path, key: str) -> None:
+    # Arrange
+    expected_title = PAGE_TITLES[key]
+
+    # Act
+    at = run_page(key)
+
+    # Assert
+    assert not at.exception
+    assert at.title[0].value == expected_title
+    assert FOOTER_TEXT in markdown_text(at)
+
+
+def test_synthetic_banner_on_planner_and_ami_but_not_statewide(world: Path) -> None:
+    # Arrange
+    banner = fmt.BANNER_SYNTHETIC
+
+    # Act
+    planner_text = markdown_text(run_page("planner"))
+    ami_text = markdown_text(run_page("ami"))
+    statewide_text = markdown_text(run_page("statewide"))
+
+    # Assert
+    assert banner in planner_text
+    assert banner in ami_text
+    assert banner not in statewide_text
+
+
+def test_planner_mean_risk_follows_the_model_toggle(world: Path) -> None:
+    # Arrange
+    at = run_page("planner")
+    risk = ui.load_table("app_circuit_risk")
+    day = planner.default_date(risk)
+    m4_mean = fmt.fmt_pct(float(ui.circuit_day(day, "M4")["risk"].dropna().mean()), 1)
+    m5_mean = fmt.fmt_pct(float(ui.circuit_day(day, "M5")["risk"].dropna().mean()), 1)
+
+    # Act
+    m4_kpis = kpi_values(at)
+    at.radio(key="model").set_value(planner.MODEL_M5).run()
+    m5_kpis = kpi_values(at)
+
+    # Assert
+    assert not at.exception
+    assert m4_kpis["Mean circuit risk"] == m4_mean
+    assert m5_kpis["Mean circuit risk"] == m5_mean
+    assert m4_mean != m5_mean
+
+
+def test_ami_coverage_50_percent_selects_the_cov50_model(world: Path) -> None:
+    # Arrange
+    at = run_page("planner")
+    risk = ui.load_table("app_circuit_risk")
+    day = planner.default_date(risk)
+    cov50 = ui.circuit_day(day, "M5_cov50")["risk"].dropna()
+    expected = fmt.fmt_pct(float(cov50.mean()), 1)
+
+    # Act
+    at.radio(key="model").set_value(planner.MODEL_M5).run()
+    at.radio(key="coverage").set_value("50%").run()
+
+    # Assert
+    assert not at.exception
+    assert kpi_values(at)["Mean circuit risk"] == expected
+
+
+def test_zero_percent_coverage_on_m5_matches_m4(world: Path) -> None:
+    # Arrange
+    at = run_page("planner")
+    m4_value = kpi_values(at)["Mean circuit risk"]
+
+    # Act
+    at.radio(key="model").set_value(planner.MODEL_M5).run()
+    at.radio(key="coverage").set_value("0%").run()
+
+    # Assert
+    assert kpi_values(at)["Mean circuit risk"] == m4_value
+    assert any("same model as M4" in c.value for c in at.caption)
+
+
+def test_m4_ignores_coverage_and_says_so(world: Path) -> None:
+    # Arrange
+    at = run_page("planner")
+
+    # Act
+    at.radio(key="model").set_value(planner.MODEL_M4).run()
+
+    # Assert
+    assert not at.exception
+    assert any("does not apply" in c.value for c in at.caption)
+
+
+def test_planner_sweep_slider_to_the_top_leaves_no_circuits(world: Path) -> None:
+    # Arrange
+    at = run_page("planner")
+
+    # Act
+    at.slider(key="sweep_risk").set_value(1.0).run()
+
+    # Assert
+    assert not at.exception
+    assert "No circuits meet the risk and distance rules on this day." in _info_texts(at)
+
+
+def test_entered_truck_roll_cost_replaces_the_placeholder(world: Path) -> None:
+    # Arrange
+    at = run_page("planner")
+
+    # Act
+    at.number_input(key="sweep_cost").set_value(750.0).run()
+
+    # Assert
+    assert not at.exception
+    assert any(c.value.startswith("Cost supplied by the user") for c in at.caption)
+
+
+def test_planner_backtest_table_lists_m4_and_m5(world: Path) -> None:
+    # Arrange
+    at = run_page("planner")
+
+    # Act
+    tables = [d.value for d in at.dataframe if "Model" in d.value.columns]
+
+    # Assert
+    assert any(list(t["Model"]) == [planner.MODEL_M4, planner.MODEL_M5] for t in tables)
+
+
+def test_statewide_date_range_is_clamped_to_seven_days(world: Path) -> None:
+    # Arrange
+    at = run_page("statewide")
+    at.radio(key="statewide_mode").set_value("Date range").run()
+
+    # Act
+    at.date_input(key="date_range").set_value(
+        (pd.Timestamp("2024-06-01").date(), pd.Timestamp("2024-06-20").date())
+    ).run()
+
+    # Assert
+    assert not at.exception
+    assert any("limited to 7 days" in w.value for w in at.warning)
+
+
+def test_statewide_date_range_switches_forecast_days(world: Path) -> None:
+    # Arrange
+    at = run_page("statewide")
+    at.radio(key="statewide_mode").set_value("Date range").run()
+    start, end = statewide.default_window(
+        ui.load_table("app_storms"), statewide.daily_dates(ui.load_table("app_county_daily"))
+    )
+
+    # Act
+    at.date_input(key="date_range").set_value((start, end)).run()
+
+    # Assert
+    assert not at.exception
+    assert len(at.selectbox(key=f"pred_day_{start}_{end}").options) == 3
+
+
+def test_statewide_options_run_without_error(world: Path) -> None:
+    # Arrange
+    at = run_page("statewide")
+
+    # Act
+    at.checkbox(key="show_reports").check().run()
+    at.radio(key="pred_input").set_value(statewide.PERFECT).run()
+    at.sidebar.checkbox(key="plain_map").check().run()
+
+    # Assert
+    assert not at.exception
+    assert len(at.dataframe) == 1
+
+
+def test_ami_defaults_to_the_busiest_day_and_an_ami_circuit(world: Path) -> None:
+    # Arrange
+    at = run_page("ami")
+    ami = ui.load_table("app_ami")
+    risk = ui.load_table("app_circuit_risk")
+    dates = ami_view.ami_dates(ami, risk)
+    expected_date = ami_view.default_ami_date(ami, dates)
+
+    # Act
+    selected_date = at.selectbox(key="ami_date").value
+    circuit_keys = [s.key for s in at.selectbox if s.key and s.key.startswith("ami_circuit_")]
+
+    # Assert
+    assert not at.exception
+    assert selected_date == expected_date
+    assert len(circuit_keys) == 1
+    assert at.selectbox(key=circuit_keys[0]).value in ami_view.ami_circuit_ids(
+        ui.load_table("app_circuits"), ami
+    )
+
+
+def test_performance_page_shows_the_m2_note_when_no_error_metrics(world: Path) -> None:
+    # Arrange
+    expected = "M2 error table not available yet."
+
+    # Act
+    at = run_page("performance")
+
+    # Assert
+    assert not at.exception
+    assert expected in _info_texts(at)
+
+
+def test_about_page_shows_coverage_and_references(world: Path) -> None:
+    # Arrange
+    expected = "Brelsford et al. (2024)"
+
+    # Act
+    at = run_page("about")
+
+    # Assert
+    assert not at.exception
+    assert expected in markdown_text(at)
+
+
+@pytest.mark.parametrize("key", list(PAGE_FILES))
+def test_missing_app_folder_shows_the_run_notice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, key: str
+) -> None:
+    # Arrange
+    monkeypatch.setenv(ui.APP_DIR_ENV, str(tmp_path))
+
+    # Act
+    at = run_page(key)
+
+    # Assert
+    assert not at.exception
+    assert any("python -m outage app-data" in text for text in _info_texts(at))
+    assert FOOTER_TEXT in markdown_text(at)
+
+
+@pytest.mark.parametrize(
+    ("key", "drop", "expected"),
+    [
+        ("planner", ("app_circuit_risk",), "Circuit risk not available yet."),
+        ("planner", ("app_sweep_daily",), "Sweep backtest not available yet."),
+        ("ami", ("app_ami",), "AMI signals not available yet."),
+        ("ami", ("app_waveform_metrics",), "Waveform snippets not available yet."),
+        ("performance", ("metrics.json",), "Circuit model metrics not available yet."),
+        ("statewide", ("app_storms",), "Storm list not available yet."),
+    ],
+)
+def test_a_missing_table_shows_a_note_instead_of_failing(
+    broken_world: Callable[..., Path], key: str, drop: tuple[str, ...], expected: str
+) -> None:
+    # Arrange
+    broken_world(drop=drop)
+
+    # Act
+    at = run_page(key)
+
+    # Assert
+    assert not at.exception
+    assert expected in _info_texts(at)
+
+
+def _no_ami_circuits(frame: pd.DataFrame) -> pd.DataFrame:
+    frame = frame.copy()
+    frame["has_ami"] = 0
+    return frame
+
+
+def _ami_dates_outside_risk(frame: pd.DataFrame) -> pd.DataFrame:
+    frame = frame.copy()
+    frame["date"] = frame["date"] + pd.DateOffset(years=5)
+    return frame
+
+
+def _empty_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    return frame.iloc[0:0]
+
+
+def _no_daily_predictions(frame: pd.DataFrame) -> pd.DataFrame:
+    frame = frame.copy()
+    frame["p_day_ahead"] = float("nan")
+    return frame
+
+
+@pytest.mark.parametrize(
+    ("key", "transform", "expected"),
+    [
+        ("ami", {"app_circuits": _no_ami_circuits}, "AMI circuit list not available yet."),
+        (
+            "ami",
+            {"app_ami": _ami_dates_outside_risk},
+            "Days with both AMI signals and circuit risk not available yet.",
+        ),
+        ("planner", {"app_circuit_risk": _empty_frame}, "Circuit risk not available yet."),
+        (
+            "statewide",
+            {"app_county_daily": _empty_frame},
+            "Daily county outlook not available yet.",
+        ),
+        (
+            "statewide",
+            {"app_county_daily": _no_daily_predictions},
+            "Predictions for this day not available yet.",
+        ),
+    ],
+)
+def test_an_empty_or_unmatched_table_shows_a_note(
+    broken_world: Callable[..., Path],
+    key: str,
+    transform: dict[str, Callable[[pd.DataFrame], pd.DataFrame]],
+    expected: str,
+) -> None:
+    # Arrange
+    broken_world(transform=transform)
+
+    # Act
+    at = run_page(key)
+
+    # Assert
+    assert not at.exception
+    assert expected in _info_texts(at)
+
+
+def test_waveform_with_no_normal_snippet_shows_a_note(broken_world: Callable[..., Path]) -> None:
+    # Arrange
+    def drop_normal(frame: pd.DataFrame) -> pd.DataFrame:
+        return frame.loc[frame["kind"] != "normal"]
+
+    broken_world(transform={"app_waveform_metrics": drop_normal})
+
+    # Act
+    at = run_page("ami")
+
+    # Assert
+    assert not at.exception
+    assert "Normal waveform snippet not available yet." in _info_texts(at)
+
+
+def test_waveform_with_only_normal_snippets_shows_a_note(broken_world: Callable[..., Path]) -> None:
+    # Arrange
+    def only_normal(frame: pd.DataFrame) -> pd.DataFrame:
+        return frame.loc[frame["kind"] == "normal"]
+
+    broken_world(transform={"app_waveform_metrics": only_normal})
+
+    # Act
+    at = run_page("ami")
+
+    # Assert
+    assert not at.exception
+    assert "Waveform snippets not available yet." in _info_texts(at)
+
+
+def test_metrics_missing_still_renders_county_tables_on_home(
+    broken_world: Callable[..., Path],
+) -> None:
+    # Arrange
+    broken_world(drop=("metrics.json",))
+
+    # Act
+    at = run_page("home")
+
+    # Assert
+    assert not at.exception
+    assert kpi_values(at)["Counties covered"] == fmt.fmt_int(len(ui.load_table("app_counties")))
+
+
+def test_plain_basemap_checkbox_switches_the_style(world: Path) -> None:
+    # Arrange
+    at = run_page("planner")
+
+    # Act
+    at.sidebar.checkbox(key="plain_map").check().run()
+
+    # Assert
+    assert not at.exception
+    assert at.sidebar.checkbox(key="plain_map").value is True
+
+
+def test_performance_shows_the_m2_table_when_mae_is_recorded(
+    broken_world: Callable[..., Path],
+) -> None:
+    # Arrange
+    def add_mae(metrics: dict[str, Any]) -> dict[str, Any]:
+        for block in metrics["county"]["m2"].values():
+            if isinstance(block, dict) and "pr_auc" in block:
+                block["mae"] = 2.5
+        return metrics
+
+    broken_world(metrics=add_mae)
+
+    # Act
+    at = run_page("performance")
+
+    # Assert
+    assert not at.exception
+    assert "M2 error table not available yet." not in _info_texts(at)
+    assert any("MAE (customer-hours)" in d.value.columns for d in at.dataframe)
