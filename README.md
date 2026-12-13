@@ -39,6 +39,19 @@ before (issued about 10 AM Eastern); nothing from the target day or later enters
 Every model is tuned with Optuna on expanding-window cross-validation over 2019–2023. The
 2024–2025 test period is never used for tuning, early stopping or calibration.
 
+## Results at a glance (2024–2025 test period)
+
+| Question | Answer |
+|---|---|
+| Can day-ahead weather predict county outage days? (M1, real) | PR-AUC 0.395 vs 0.235 for climatology (15% of county-days are outage days) |
+| How much of the perfect-forecast skill survives? | 85% with day-ahead forecasts, 79% with two-day forecasts |
+| Customer-hours error (M2, real) | MAE 2,461 vs 3,902 for climatology |
+| Clean-up tail length (M3, real) | MAE 2.0 h vs 2.3 h for the median; 80% of events have no tail |
+| Circuit singles without / with AMI (M4 / M5, **synthetic**) | PR-AUC 0.242 / 0.256; each day's top 5% of circuits catch 18% / 21% of singles |
+| Singles caught on swept circuits (backtest, **synthetic**) | M4 28%, M5 29% of all singles; 67% / 64% of singles hidden behind a larger outage |
+
+Details, tuned-vs-default scores and best parameters: `RUN_REPORT.md` (Results).
+
 ## Run on Windows
 
 The repository includes the small tables the app needs, so the laptop only installs and launches:

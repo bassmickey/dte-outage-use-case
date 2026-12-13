@@ -11,10 +11,11 @@
 | 5 | Synthetic layer | done |
 | 6 | M4, M5 and sweep | done |
 | 7 | App | done |
-| 8 | Polish | pending |
+| 8 | Polish | done |
 
-**Next step:** Milestone 8: final results section below, README results, CI check on both
-operating systems.
+**Next step:** none required. Optional: widen the synthetic AMI lead time (features through
+D−1 morning) if a later version wants a larger, still illustrative, AMI uplift; trim the M3
+scatter axis, which outliers up to 500 h stretch.
 
 Build approach: one coordinating session hands self-contained modules to subagents (Haiku for
 well-specified modules, Sonnet for leakage-critical ones), reviews each, runs the hook and commits.
@@ -91,6 +92,15 @@ Network smoke tests (`pytest -m network`): 5 of 5 passed.
   empty files), so all rows are `forecast_source = NBS`. Their counties use the other matched
   stations; any county-day left without a forecast is flagged `has_fc1 = 0` and excluded.
 
+## Milestone 4 summary (county models, REAL data)
+
+- County features: 242,526 county-days with `obs_`, `fc1_` and `fc2_` weather, antecedent and
+  history features ending before D; leakage tests cover the weather, county, circuit and NBS run-selection code.
+- Rows: 151,557 train (2019–2023), 60,652 test (2024–2025); county-days without a day-ahead
+  forecast, two-day forecast or observed weather are excluded, so all scenarios share rows.
+- M1 scenarios A–D, M2 (customer-hours Tweedie, singles-proxy Poisson) for A–C, M3 tail model:
+  60 trials each, numbers in Results below. Skill retained (PR-AUC) 0.848.
+
 ## Milestone 5 summary (synthetic layer, SYNTHETIC)
 
 - 1,155 circuits in DTE's 13 counties (counts from EAGLE-I modeled customers x DTE share),
@@ -164,5 +174,66 @@ None yet. Failures are appended to `logs/failed_downloads.tsv` with URL and targ
 
 ## Results
 
-To be filled in: data volumes per source, NBS columns found, best hyperparameters and
-tuned-vs-default scores for M1–M5, key metrics, skill retained, coverage percentage.
+All scores are on the 2024–2025 test period, which was never used for tuning, early stopping
+or calibration. Training years 2019–2023 (2018 dropped: EAGLE-I coverage 52%). Every model:
+60 Optuna trials (TPE, median pruner), expanding-window CV with validation years 2021–2023.
+
+**Data volumes.** EAGLE-I Michigan 6.74M county-intervals 2018–2025 (28 MB Parquet);
+ASOS 5.80M station-hours from 87 stations; NBS 19.8M forecast rows from 86 stations, runs from
+2018-11-08 (columns listed in the Milestone 3 summary; no GFS MOS fallback rows were needed or
+available); 6,749 Storm Events reports (never features); 242,526 county-days, 27,817 county
+events. Michigan EAGLE-I coverage 89–95% in 2019–2022.
+
+**M1, outage day (real data; 60,652 test county-days, 15.1% positive).**
+
+| Scenario | PR-AUC | ROC-AUC | Brier | Default-params PR-AUC |
+|---|---|---|---|---|
+| A, perfect forecast (observed weather) | 0.423 | 0.761 | 0.108 | 0.424 |
+| B, day-ahead NBS forecast | 0.395 | 0.761 | 0.110 | 0.402 |
+| C, two-day-ahead forecast | 0.383 | 0.755 | 0.111 | 0.384 |
+| D, trained on observed, fed forecast | 0.390 | 0.753 | 0.111 | 0.397 |
+| Climatology / persistence | 0.235 / 0.227 | | 0.125 / 0.192 | |
+
+**Skill retained** with day-ahead forecasts (share of the perfect-forecast gain over
+climatology): **85% on PR-AUC**, 88% on Brier; 79% with two-day forecasts. Training on
+forecasts (B) beats training on observations and feeding forecasts (D) only slightly.
+Top drivers (day-ahead): outage days in the past year, forecast gusts, forecast 6-hour rain,
+recent small outages, thunder probability.
+
+**M2, county customer-hours and singles proxy (real data, MAE on test).** Customer-hours:
+day-ahead 2,461 vs climatology 3,902 (default params 2,349). Singles proxy: 2.18 vs 2.47.
+The customer-hours models are tuned on Tweedie deviance, scored at a fixed power 1.5 (an
+earlier run let each trial score at its own power, which made trials incomparable).
+
+**M3, event tail length (real data, 7,052 test events).** MAE 1.99 h vs 2.27 h for the county
+and overall medians. 79.5% of events have a zero tail, so both medians are 0 and identical.
+
+**M4/M5, circuit single outage (SYNTHETIC circuit layer).** PR-AUC M4 0.242, M5_cov50 0.248,
+M5 0.256; top-5% capture 0.184 / 0.196 / 0.209; hidden-single top-5% capture 0.129 / 0.140 /
+0.148 (details and the sweep backtest in the Milestone 6 summary). The AMI uplift is designed
+into the generator (Milestone 5 summary explains the coefficient change and the D−2 cap).
+
+**Tuned vs default.** Tuning beat default parameters in cross-validation for every model
+(M1 day-ahead PR-AUC 0.406 vs 0.397, M4 0.564 vs 0.559, M5 0.585 vs 0.579; M2 customer-hours
+deviance 181.7 vs 191.3; M3 MAE 2.08 vs 2.10 h). On the test years the picture is mixed:
+defaults scored slightly higher for M1 (by 0.001–0.008 PR-AUC), M4 (0.005) and M5 (0.002), and
+on M2 customer-hours MAE (2,349 vs 2,461), while tuned models won on M2 deviance (138.8 vs 140.7)
+and tied on M3. The gains from tuning are within year-to-year variation; the shipped models
+are the tuned ones, as the plan requires.
+
+**Best parameters (day-ahead or main model; full sets in `models/*_best_params.json`).**
+
+| Model | learning rate | leaves | depth | min child | feature / bagging fraction | rounds |
+|---|---|---|---|---|---|---|
+| M1 B | 0.033 | 75 | 10 | 471 | 0.70 / 0.51 | 173 |
+| M2 customer-hours B (Tweedie p 1.50) | 0.115 | 22 | 5 | 193 | 0.96 / 0.70 | 31 |
+| M2 singles proxy B | 0.010 | 168 | 12 | 13 | 0.52 / 0.52 | 999 (round cap) |
+| M3 tail | 0.042 | 91 | 7 | 51 | 0.95 / 0.91 | 127 |
+| M4 | 0.072 | 24 | 5 | 184 | 0.80 / 0.86 | 169 |
+| M5 | 0.079 | 55 | 12 | 90 | 0.60 / 0.68 | 137 |
+
+The singles-proxy models hit the round cap at a low learning rate; their model files are
+15–18 MB each and are not committed (`train-county` regenerates them).
+
+**Quality.** 986 tests (unit and integration), branch coverage 99.76% at the last full hook run;
+CI runs ruff and pytest on ubuntu-latest and windows-latest for every push.
