@@ -137,12 +137,14 @@ def test_download_size_mismatch_and_blocked_host_reported(tmp_path):
     r1 = download_file(
         URL, tmp_path / "a.csv", session=requests.Session(), expected_size=10, failure_log=log_file
     )
-    r2 = download_file(other, tmp_path / "b.csv", sleep=_no_sleep, failure_log=log_file)
+    r2 = download_file(
+        other, tmp_path / "b.csv", params={"station": "DTW"}, sleep=_no_sleep, failure_log=log_file
+    )
     # Assert
     assert r1.status == "failed" and "size mismatch" in r1.error
     assert r2.status == "failed" and not r2.ok
     lines = log_file.read_text(encoding="utf-8").strip().splitlines()
-    assert len(lines) == 2 and other in lines[1]
+    assert len(lines) == 2 and f"{other}?station=DTW" in lines[1]
 
 
 def test_report_failure_without_log(caplog):

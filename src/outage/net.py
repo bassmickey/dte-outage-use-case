@@ -184,8 +184,9 @@ def download_file(
         return DownloadResult("downloaded", dest, url)
     except (DownloadError, requests.RequestException, OSError) as exc:
         reason = exc.reason if isinstance(exc, DownloadError) else str(exc)
-        report_failure(url, dest.parent, reason, failure_log)
-        return DownloadResult("failed", dest, url, reason)
+        full_url = requests.Request("GET", url, params=params).prepare().url or url
+        report_failure(full_url, dest.parent, reason, failure_log)
+        return DownloadResult("failed", dest, full_url, reason)
     finally:
         if own_session:
             sess.close()
