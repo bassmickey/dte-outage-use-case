@@ -4,10 +4,10 @@ A demo that asks: **can we predict single-customer outages ("singles") about 24 
 the weather hits**, so crews can sweep at-risk circuits while they are already nearby?
 
 It shows two use cases side by side: a circuit model **without AMI** (M4) and one **with AMI**
-smart-meter signals (M5), plus county-level models built on real outage history.
+smart-meter signals (M5), plus county-level models built on real outage history. A Streamlit
+app presents the results on five pages.
 
-> Work in progress. See `RUN_REPORT.md` for build status. The full design is in
-> `IMPLEMENTATION_PLAN.md`.
+Build status and results: `RUN_REPORT.md`. Full design: `IMPLEMENTATION_PLAN.md`.
 
 ## What is real and what is synthetic
 
@@ -17,7 +17,66 @@ smart-meter signals (M5), plus county-level models built on real outage history.
 | Circuit level, DTE's 13-county territory | Circuits, attributes, single outages, AMI signals, waveforms | **Synthetic**, driven by real weather and calibrated to real county totals |
 
 The AMI uplift shown in the demo is built into the synthetic generator, so it is illustrative
-only. Real evidence needs a utility's outage (OMS) history and AMI event data.
+only. Real evidence needs a utility's outage (OMS) history and AMI event data. The app shows
+this caveat on every synthetic page.
+
+## Models
+
+| Model | Level | Data | Predicts |
+|---|---|---|---|
+| M1 | County-day | Real | Probability of an outage day (calibrated LightGBM) |
+| M2 | County-day | Real | Customer-hours (Tweedie) and a singles proxy (Poisson) |
+| M3 | Storm event | Real | Hours of clean-up tail after the peak |
+| M4 | Circuit-day | Synthetic | Probability of at least one single, without AMI |
+| M5 | Circuit-day | Synthetic | The same, with AMI rolling features (also run at 50% AMI coverage) |
+
+**Is the forecast good enough?** M1 is trained four ways on the same county-days: with observed
+weather (a perfect-forecast ceiling), with day-ahead and two-day-ahead National Blend forecasts,
+and observation-trained but fed forecasts. *Skill retained* = (day-ahead − climatology) /
+(perfect − climatology). Day-ahead forecasts are the latest run at or before 13:00 UTC the day
+before (issued about 10 AM Eastern); nothing from the target day or later enters a feature.
+
+Every model is tuned with Optuna on expanding-window cross-validation over 2019–2023. The
+2024–2025 test period is never used for tuning, early stopping or calibration.
+
+## Run on Windows
+
+The repository includes the small tables the app needs, so the laptop only installs and launches:
+
+```powershell
+git clone https://github.com/<user>/dte-outage-use-case.git
+cd dte-outage-use-case
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1      # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+python -m pip install --upgrade pip
+pip install -e ".[dev]"            # SSL errors: add --use-feature=truststore
+git config core.hooksPath .githooks
+python -m outage app
+```
+
+### Rerunning the full pipeline (rarely needed)
+
+`python -m outage all` downloads every source and retrains every model. It takes **several
+hours** (the IEM weather archives are fetched one station-year at a time with pauses) and needs
+about **2 GB of free disk** at peak (EAGLE-I is processed one year at a time and the raw CSVs are
+deleted). Every step resumes from what is already on disk, so it can be stopped and restarted.
+Individual steps:
+
+```powershell
+python -m outage check-hosts
+python -m outage download-census
+python -m outage download-eaglei --years 2018-2025 --delete-raw
+python -m outage download-storms
+python -m outage download-weather --kind all
+python -m outage build-targets
+python -m outage train-county
+python -m outage synth
+python -m outage train-circuit
+python -m outage app-data
+```
+
+Behind a corporate proxy, set `HTTPS_PROXY`, and `REQUESTS_CA_BUNDLE` or `SSL_CERT_FILE` if
+needed; the downloader also trusts the Windows certificate store.
 
 ## Quick start (Linux / macOS)
 
@@ -27,14 +86,69 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
 git config core.hooksPath .githooks
-python -m outage --help
+python -m outage app
 ```
 
 ## Data sources
 
-- Outages: DOE/ORNL EAGLE-I (figshare record 24237376).
-- Weather: NOAA ASOS and National Blend of Models via Iowa Environmental Mesonet.
-- Storm reports: NOAA NCEI Storm Events Database.
+All public; no accounts, keys or licenses.
+
+- Outages: DOE/ORNL EAGLE-I, figshare record 24237376 (15-minute county customers out).
+- Observed weather: NOAA ASOS via the Iowa Environmental Mesonet (IEM) archive.
+- Forecast weather: NOAA National Blend of Models (NBS text product) via the IEM MOS archive,
+  with GFS MOS as a fallback where NBS is missing (flagged as `forecast_source`).
+- Storm reports: NOAA NCEI Storm Events Database (context only; never a model feature, because
+  it is written after the fact).
 - Geography: US Census Bureau cartographic boundaries and 2020 centers of population.
 
-No accounts, keys or licenses are needed.
+## Limits
+
+- **Singles proxy.** EAGLE-I counts customers out per county, not individual outage tickets. The
+  singles proxy (small increases in customers out) undercounts and mixes in small multi-customer
+  outages. It calibrates the synthetic generator and serves as a county target only.
+- **EAGLE-I coverage.** Michigan coverage was about 52% in 2018 and 89–95% in 2019–2022, so 2018
+  is excluded from training and any year below 80% coverage is dropped.
+- **Synthetic circuits.** Circuit counts follow EAGLE-I's modeled customer counts times DTE's
+  share per county. EAGLE-I's count for Wayne County (about 442,000) is low next to DTE's real
+  customer base there, so Wayne has fewer synthetic circuits than reality. Kept for consistency
+  with the calibration targets.
+- **AMI uplift.** Designed into the synthetic data; it shows what the analysis would look like,
+  not that AMI works.
+- **Truck-roll cost.** The default cost per return trip is a placeholder, not DTE's real cost;
+  the app lets you enter your own.
+
+## Swapping in real utility data
+
+Every table passed between steps is checked against a column contract in
+`src/outage/contracts.py`. To replace the synthetic layer with a utility's own data, write
+tables with the same columns and types and rerun from `train-circuit`:
+
+| Synthetic table (`data/processed/`) | Real source | Key columns |
+|---|---|---|
+| `circuits.parquet` | GIS / asset register | circuit_id, county_fips, lat, lon, length_mi, pct_overhead, tree_canopy_pct, pole_age_yrs, years_since_trim, n_customers, voltage_kv, has_ami |
+| `singles.parquet` | OMS outage history (single-customer tickets) | circuit_id, start_ts (UTC), customers_affected, hidden_behind_multiple |
+| `ami_daily.parquet` | AMI head-end events aggregated per circuit-day | circuit_id, date, momentary_count, sag_count, last_gasp_restore_pairs, voltage_std_pu, incipient_signature_count, pct_meters_reporting |
+
+`circuits_hidden.parquet` and `incipient_hidden.parquet` are synthetic ground truth used only
+for evaluation; real data has no equivalent and the models never read them.
+
+## Development
+
+- `python -m outage <command> --config path/to/settings.yaml` for every command.
+- Tests: `pytest` (unit + integration); live endpoint checks: `pytest -m network`.
+- The pre-commit hook runs ruff and the test suite with at least 90% branch coverage.
+- CI runs on Ubuntu and Windows.
+
+## References
+
+- Brelsford et al., "A dataset of recorded electricity outages by United States county
+  2014–2022," *Scientific Data* 11:271 (2024), doi:10.1038/s41597-024-03095-5.
+- Biswas and Nazari, "Predictive Modeling of Power Outages during Extreme Events: Integrating
+  Weather and Socio-Economic Factors," arXiv:2512.22699.
+- Sieminski and Donovan, "Forecasting overhead distribution line failures using weather data
+  and gradient-boosted location, scale, and shape models," arXiv:2209.03495.
+- EPRI, "Leveraging AMI Meter Flags to Analyze Momentaries and Voltage Sags."
+- US Patent 11,062,212, "Outage prevention in an electric power distribution grid using smart
+  meter messaging."
+- Iowa Environmental Mesonet ASOS and MOS archives (Iowa State University); NOAA NWS National
+  Blend of Models; NOAA NCEI Storm Events Database; US Census Bureau.
