@@ -8,9 +8,9 @@
 | 2 | Real data ingest (census, EAGLE-I, Storm Events, stations) | done |
 | 3 | Weather ingest (ASOS, NBS) | done |
 | 4 | Targets and M1–M3 | in progress (`train-county` running on real data) |
-| 5 | Synthetic layer | in progress (code done, circuits built; `synth` waits for county features) |
+| 5 | Synthetic layer | done |
 | 6 | M4, M5 and sweep | pending |
-| 7 | App | in progress (app data, maps, charts done; pages being built) |
+| 7 | App | in progress (all pages built and tested on fixtures; real-data review pending) |
 | 8 | Polish | pending |
 
 **Next step:** `train-county` (log: `logs/train_county.log`), then `synth`, `train-circuit`,
@@ -90,6 +90,14 @@ Network smoke tests (`pytest -m network`): 5 of 5 passed.
 - 10 small airports have no NBS before 2020 and no GFS MOS archive either (the fallback returned
   empty files), so all rows are `forecast_source = NBS`. Their counties use the other matched
   stations; any county-day left without a forecast is flagged `has_fc1 = 0` and excluded.
+
+## Milestone 5 summary (synthetic layer, SYNTHETIC)
+
+- 1,155 circuits in DTE's 13 counties (counts from EAGLE-I modeled customers x DTE share),
+  all with AMI (the M5_cov50 run masks half).
+- 305,171 synthetic singles 2019–2025 (39k–50k a year), 32% hidden behind a larger outage.
+- Calibration: all 91 county-years within ±10% of the EAGLE-I singles proxy after 5 iterations
+  (worst 7.6%). 2.95M AMI circuit-days, 18,104 incipient-fault circuit-days.
 
 ## Failed downloads
 
