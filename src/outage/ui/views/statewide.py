@@ -1,4 +1,4 @@
-"""Statewide Outlook (real data): actual county outages against the day-ahead forecasts.
+"""Storm Outlook (real data): actual county outages against the day-ahead forecasts.
 
 A window is either one storm event or a date range of up to seven Detroit calendar days. The
 left map shows what happened, the right map shows the forecast for one day of that window, and
@@ -222,7 +222,7 @@ def _window_controls(storms: pd.DataFrame, dates: list[dt.date]) -> Window | Non
 
 
 def _content() -> None:
-    st.title("Statewide Outlook")
+    st.title("Storm Outlook")
     st.caption(REAL_DATA_NOTE)
     style = common.map_style()
     geojson = ui_data.load_geojson()
@@ -287,7 +287,7 @@ def _content() -> None:
 
 
 def render() -> None:
-    """Draw the Statewide Outlook page (stops with a notice when the app tables are missing)."""
+    """Draw the Storm Outlook page (stops with a notice when the app tables are missing)."""
     common.no_data_stop()
     _content()
     common.footer()

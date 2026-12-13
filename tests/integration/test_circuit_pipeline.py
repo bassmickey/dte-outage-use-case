@@ -48,8 +48,69 @@ def make_config(root: Path) -> Config:
     return config
 
 
+def make_condition_tables(
+    rng: np.random.Generator,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Tiny SYNTHETIC trim, inventory and replacement-event tables for the 12 circuits."""
+    first = pd.Timestamp("2014-01-01")
+    trims = pd.DataFrame(
+        {
+            "circuit_id": pd.Series(IDS + IDS[:6], dtype="str"),
+            "trim_date": pd.Series(
+                [first + pd.Timedelta(days=int(d)) for d in rng.integers(0, 2200, 18)]
+            ).astype("datetime64[ns]"),
+            "kind": pd.Series(["cycle"] * N_CIRCUITS + ["hotspot"] * 6, dtype="str"),
+            "miles": 1.0,
+        }
+    )
+    layout = (
+        ("pole", ("",), 6),
+        ("transformer", ("",), 2),
+        ("cutout", ("porcelain", "polymer"), 4),
+        ("arrester", ("sic", "mov"), 4),
+        ("conductor", ("bare", "covered"), 4),
+    )
+    rows = []
+    for cid in IDS:
+        for asset_type, subtypes, n in layout:
+            for k in range(n):
+                install = pd.Timestamp("1950-01-01") + pd.Timedelta(
+                    days=int(rng.integers(0, 24000))
+                )
+                rows.append(
+                    (
+                        f"{cid}-{asset_type}-{k}",
+                        cid,
+                        asset_type,
+                        subtypes[k % len(subtypes)],
+                        install,
+                    )
+                )
+    equipment = pd.DataFrame(
+        rows, columns=["asset_id", "circuit_id", "asset_type", "subtype", "install_date"]
+    ).astype({"asset_id": "str", "circuit_id": "str", "asset_type": "str", "subtype": "str"})
+    equipment["install_date"] = equipment["install_date"].astype("datetime64[ns]")
+    poles = equipment[equipment["asset_type"] == "pole"].sample(20, random_state=5)
+    events = pd.DataFrame(
+        {
+            "event_date": pd.Series(
+                [
+                    pd.Timestamp("2021-06-01") + pd.Timedelta(days=int(d))
+                    for d in rng.integers(0, 1200, len(poles))
+                ]
+            ).astype("datetime64[ns]"),
+            "circuit_id": poles["circuit_id"].to_numpy(),
+            "asset_id": poles["asset_id"].to_numpy(),
+            "asset_type": "pole",
+            "kind": "inspection",
+            "new_subtype": "",
+        }
+    )
+    return trims, equipment, events
+
+
 def write_raw_tables(config: Config) -> None:
-    """Write the five input tables; singles follow gusts and AMI sags warn of singles."""
+    """Write the input tables; singles follow gusts and AMI sags warn of singles."""
     rng = np.random.default_rng(11)
     has_ami = np.array([1] * 9 + [0] * 3)
     circuits = pd.DataFrame(
@@ -61,8 +122,8 @@ def write_raw_tables(config: Config) -> None:
             "length_mi": rng.uniform(5, 40, N_CIRCUITS),
             "pct_overhead": rng.uniform(0.3, 0.9, N_CIRCUITS),
             "tree_canopy_pct": rng.uniform(0.1, 0.6, N_CIRCUITS),
-            "pole_age_yrs": rng.integers(10, 60, N_CIRCUITS),
-            "years_since_trim": rng.uniform(0, 8, N_CIRCUITS),
+            "canopy_source": "nlcd",
+            "tract_geoid": "26163500100",
             "n_customers": rng.integers(500, 3000, N_CIRCUITS),
             "voltage_kv": 13.2,
             "has_ami": has_ami,
@@ -132,10 +193,14 @@ def write_raw_tables(config: Config) -> None:
         ami_rows.append(frame)
     ami = pd.concat(ami_rows, ignore_index=True)
 
+    trims, equipment, equipment_events = make_condition_tables(rng)
     tables = {
         "circuits.parquet": circuits,
         "singles.parquet": singles,
         "ami_daily.parquet": ami,
+        "trim_events.parquet": trims,
+        "equipment.parquet": equipment,
+        "equipment_events.parquet": equipment_events,
         "county_features.parquet": county,
         "county_predictions.parquet": preds,
     }
@@ -159,6 +224,11 @@ def test_features_then_models_end_to_end(tmp_path: Path) -> None:
     assert feature_summary["rows"] == N_CIRCUITS * len(COUNTY_DAYS) == len(day)
     assert set(cf.M5_FEATURES) <= set(day.columns)
     assert not cf.HIDDEN_COLUMNS & set(day.columns)
+    assert day[cf.CONDITION_FEATURES].dtypes.map(lambda t: t == np.float32).all()
+    assert day["pole_age_mean"].between(0, 120).all()
+    assert day["veg_encroach_est"].between(0, 1).all()
+    assert (day["trim_overdue_yrs"].dropna() >= 0).all()
+    assert day["replacements_365d"].max() >= 1
     assert day.loc[day["has_ami"] == 0, cf.AMI_FEATURES].isna().all().all()
     assert day.loc[day["has_ami"] == 1, "sag_count_7d"].notna().any()
     assert 0.02 < day["y_single"].mean() < 0.9
@@ -169,7 +239,13 @@ def test_features_then_models_end_to_end(tmp_path: Path) -> None:
     assert preds["risk"].between(0, 1).all()
     assert (preds["driver_1"] != "").any()
     # Assert: metrics
-    assert set(payload) == {"models", "ami_uplift", "notes"}
+    assert set(payload) == {
+        "models",
+        "ami_uplift",
+        "condition_uplift",
+        "generator_ceiling",
+        "notes",
+    }
     for name in ("M4", "M5", "M5_cov50"):
         entry = payload["models"][name]
         assert {"pr_auc", "brier", "capture", "capture_hidden", "top_features"} <= set(entry)

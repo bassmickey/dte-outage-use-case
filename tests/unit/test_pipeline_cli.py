@@ -43,6 +43,7 @@ def test_help_lists_commands():
     assert result.exit_code == 0
     for cmd in (
         "download-eaglei",
+        "download-condition",
         "download-weather",
         "train-circuit",
         "perf-report",
@@ -110,6 +111,7 @@ def test_resolve_reraises_unrelated_import_errors(monkeypatch):
     ("args", "step"),
     [
         (["download-census"], "download-census"),
+        (["download-condition", "--years", "2018"], "download-condition"),
         (["download-eaglei", "--years", "2018-2019", "--delete-raw"], "download-eaglei"),
         (["download-storms", "--years", "2020"], "download-storms"),
         (
@@ -179,6 +181,16 @@ def test_perf_report_runs_after_circuit_models_and_before_app_data():
     assert order[position + 1] == "app-data"
     assert pipeline.STEPS["perf-report"] == ["outage.report"]
     assert callable(pipeline.resolve("outage.report"))
+
+
+def test_download_condition_follows_census():
+    # Arrange
+    order = pipeline.ALL_ORDER
+    # Act
+    position = order.index("download-condition")
+    # Assert
+    assert order[position - 1] == "download-census"
+    assert pipeline.STEPS["download-condition"] == ["outage.ingest.canopy", "outage.ingest.acs"]
 
 
 def test_all_runs_every_step_in_order(settings_file, monkeypatch):

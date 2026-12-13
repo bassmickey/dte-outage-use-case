@@ -26,6 +26,28 @@ Leakage rules (the forecast for day D is issued about 14:00 UTC on D-1):
 AMI rules: only circuits with ``has_ami == 1`` carry AMI features (others are NaN). Missing
 meter-days (NaN rows or absent rows) are skipped by the sums and counted by ``ami_missing_7d``.
 A "stuck" day repeats all six readings of the previous day exactly (``ami_stuck_7d``).
+
+Circuit condition (``CONDITION_FEATURES``, SYNTHETIC records; REAL canopy where NLCD exists).
+Everything below is known by the END of D-1, because a trim or an equipment replacement is on
+the books the day after it is dated. A record dated D or later never reaches day D:
+
+* ``years_since_trim``: years since the last CYCLE trim dated <= D-1 (hot-spot trims ignored;
+  NaN before a circuit's first cycle trim). ``trim_overdue_yrs`` = ``max(0, years_since_trim -
+  target_cycle_years)``, the published 5-year cycle.
+* ``veg_encroach_est``: vegetation regrowth a utility could compute (0..1, 1 = contact) from the
+  published trim dates, canopy and regrowth parameters only, with no hidden growth factor
+  (``outage.synthetic.condition.encroachment_estimate``, state at the start of D).
+  ``veg_wind_exposure`` = ``veg_encroach_est x leaf_on x fc1 gust``.
+* Equipment ages: the asset inventory is rolled forward with the replacement events dated up to
+  the day BEFORE the first of D's month (``asset_state``), once per month; ages are then measured
+  at D in years. Events between the month start and D-1 are therefore ignored until next month,
+  which is conservative and leakage-safe. ``pole_age_mean``, ``pole_age_p90``,
+  ``share_poles_over_60``, ``transformer_age_mean``, ``porcelain_cutout_share``,
+  ``sic_arrester_share``, ``covered_conductor_share``; circuits with no asset of a type get NaN.
+* ``replacements_365d``: equipment replacement events dated in [D-365, D-1].
+
+``veg_encroach``, ``equip_log_hazard``, ``health_static``, ``frailty``, ``growth_factor`` and the
+expected-rate columns are generator ground truth (``HIDDEN_COLUMNS``), never read here.
 """
 
 from __future__ import annotations
@@ -39,9 +61,15 @@ import numpy as np
 import pandas as pd
 
 from outage.config import Config, ConfigError
-from outage.contracts import write_table
+from outage.contracts import read_table, write_table
 from outage.features.county_features import weather_columns
 from outage.synthetic.circuits import with_ami_coverage
+from outage.synthetic.condition import (
+    DAYS_PER_YEAR,
+    asset_state,
+    encroachment_estimate,
+    years_since_last_cycle_trim,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +86,17 @@ INPUTS = {
     "circuits.parquet": "python -m outage synth",
     "singles.parquet": "python -m outage synth",
     "ami_daily.parquet": "python -m outage synth",
+    "trim_events.parquet": "python -m outage synth",
+    "equipment.parquet": "python -m outage synth",
+    "equipment_events.parquet": "python -m outage synth",
     "county_features.parquet": "python -m outage train-county",
     "county_predictions.parquet": "python -m outage train-county",
+}
+# input files validated against a contract when read
+INPUT_CONTRACTS = {
+    "trim_events.parquet": "trim_events",
+    "equipment.parquet": "equipment",
+    "equipment_events.parquet": "equipment_events",
 }
 
 AMI_RAW = (
@@ -81,14 +118,26 @@ AMI_SLOPE_SIGNALS = ("sag_count", "incipient_signature_count")
 ID_COLUMNS = ("circuit_id", "county_fips", "date")
 TARGET_COLUMNS = ("y_single", "n_singles", "n_hidden_singles")
 FLAG_COLUMNS = ("has_ami",)  # carried in the table for masking; never a model feature
-HIDDEN_COLUMNS = frozenset({"health", "incipient_active", "incipient_at_single", "detectable"})
+HIDDEN_COLUMNS = frozenset(
+    {
+        "health",
+        "incipient_active",
+        "incipient_at_single",
+        "detectable",
+        "veg_encroach",
+        "equip_log_hazard",
+        "health_static",
+        "frailty",
+        "growth_factor",
+        "rate_observed",
+        "rate_dayahead",
+    }
+)
 
 STATIC_FEATURES = [
     "length_mi",
     "pct_overhead",
     "tree_canopy_pct",
-    "pole_age_yrs",
-    "years_since_trim",
     "n_customers",
     "voltage_kv",
     "rural",
@@ -107,14 +156,38 @@ AMI_FEATURES = [
     "ami_stuck_7d",
 ]
 
-M4_FEATURES = [
+GUST_COLUMN = "fc1_gust_max_mph"
+CONDITION_FEATURES = [
+    "years_since_trim",
+    "trim_overdue_yrs",
+    "veg_encroach_est",
+    "veg_wind_exposure",
+    "pole_age_mean",
+    "pole_age_p90",
+    "share_poles_over_60",
+    "transformer_age_mean",
+    "porcelain_cutout_share",
+    "sic_arrester_share",
+    "covered_conductor_share",
+    "replacements_365d",
+]
+
+M4_BASE_FEATURES = [
     *STATIC_FEATURES,
     *WEATHER_FEATURES,
     *SEASON_FEATURES,
     *COUNTY_MODEL_FEATURES,
     *HISTORY_FEATURES,
 ]
+M4_FEATURES = [*M4_BASE_FEATURES, *CONDITION_FEATURES]
+M5_BASE_FEATURES = [*M4_BASE_FEATURES, *AMI_FEATURES]
 M5_FEATURES = [*M4_FEATURES, *AMI_FEATURES]
+
+POLE_OLD_YEARS = 60.0
+POLE_P90_LOW_QUANTILE = 0.1  # p90 of age = D - 10th percentile of install date
+REPLACEMENT_WINDOW_DAYS = 365
+_DAY_ORIGIN = np.datetime64("1800-01-01")  # offsets stay positive for any plausible install date
+_KEY_STRIDE = 1.0e7  # separates circuits in the combined (circuit, install day) sort key
 
 _CIRCUIT_COLUMNS = (
     "circuit_id",
@@ -122,8 +195,6 @@ _CIRCUIT_COLUMNS = (
     "length_mi",
     "pct_overhead",
     "tree_canopy_pct",
-    "pole_age_yrs",
-    "years_since_trim",
     "n_customers",
     "voltage_kv",
     "rural",
@@ -131,6 +202,9 @@ _CIRCUIT_COLUMNS = (
 )
 _SINGLES_COLUMNS = ("circuit_id", "date", "hidden_behind_multiple")
 _AMI_COLUMNS = ("circuit_id", "date", *AMI_RAW)
+_TRIM_COLUMNS = ("circuit_id", "trim_date", "kind")
+_EQUIPMENT_COLUMNS = ("asset_id", "circuit_id", "asset_type", "subtype", "install_date")
+_EVENT_COLUMNS = ("event_date", "circuit_id", "asset_id", "asset_type", "new_subtype")
 _COUNTY_COLUMNS = ("county_fips", "date", *WEATHER_FEATURES, *SEASON_FEATURES)
 _PRED_COLUMNS = ("county_fips", "date", "scenario", "p_outage", "customer_hours_pred")
 
@@ -260,6 +334,173 @@ def history_grids(singles_count: np.ndarray) -> dict[str, np.ndarray]:
     return {f"singles_{d}d": _window_sum(cum, d).astype(np.float32) for d in HISTORY_DAYS}
 
 
+# ----------------------------------------------------------------------------- condition
+
+
+def _offsets(dates: Any) -> np.ndarray:
+    """Whole-day offsets of dates (any datetime-like) from ``_DAY_ORIGIN``, as float64."""
+    days = pd.to_datetime(pd.Series(dates)).to_numpy().astype("datetime64[D]")
+    return (days - _DAY_ORIGIN).astype(np.float64)
+
+
+def replacement_grid(
+    events: pd.DataFrame, circuit_ids: pd.Index, start: pd.Timestamp, n_days: int
+) -> np.ndarray:
+    """Events dated in [D-365, D-1] per (day, circuit) for the days ``start`` .. ``start+n_days-1``.
+
+    Exact for every day: a cumulative sum over a grid that begins 365 days before ``start``.
+    Events outside the grid or for unknown circuits are ignored.
+    """
+    origin = start - pd.Timedelta(days=REPLACEMENT_WINDOW_DAYS)
+    total = n_days + REPLACEMENT_WINDOW_DAYS
+    di = _day_index(events["event_date"], origin)
+    ci = circuit_ids.get_indexer(events["circuit_id"])
+    cum = _cumulative(_count_grid(di, ci, total, len(circuit_ids)))
+    return cum[REPLACEMENT_WINDOW_DAYS : REPLACEMENT_WINDOW_DAYS + n_days] - cum[:n_days]
+
+
+def _age_summary(
+    state: pd.DataFrame, asset_type: str, circuit_ids: pd.Index
+) -> dict[str, np.ndarray]:
+    """Per-circuit install-date summary of one asset type (offsets in days; NaN if none).
+
+    ``keys`` and ``starts`` let the caller count assets older than a threshold on any day.
+    """
+    n = len(circuit_ids)
+    sub = state.loc[state["asset_type"] == asset_type]
+    ci = circuit_ids.get_indexer(sub["circuit_id"])
+    inst = _offsets(sub["install_date"])
+    known = ci >= 0
+    ci, inst = ci[known], inst[known]
+    order = np.lexsort((inst, ci))
+    ci, inst = ci[order], inst[order]
+    counts = np.bincount(ci, minlength=n)
+    starts = np.cumsum(counts) - counts
+    has = counts > 0
+    mean = np.full(n, np.nan)
+    low = np.full(n, np.nan)
+    if has.any():
+        mean[has] = np.bincount(ci, weights=inst, minlength=n)[has] / counts[has]
+        pos = POLE_P90_LOW_QUANTILE * (counts[has] - 1)
+        lo = np.floor(pos).astype(np.int64)
+        frac = pos - lo
+        base = starts[has]
+        upper = np.minimum(lo + 1, counts[has] - 1)  # stays inside the circuit's own assets
+        low[has] = inst[base + lo] * (1.0 - frac) + inst[base + upper] * frac
+    return {
+        "counts": counts.astype(np.float64),
+        "mean": mean,
+        "low_quantile": low,
+        "keys": ci * _KEY_STRIDE + inst,
+        "starts": starts,
+    }
+
+
+def _share(state: pd.DataFrame, asset_type: str, subtype: str, circuit_ids: pd.Index) -> np.ndarray:
+    """Share of ``asset_type`` assets with ``subtype`` per circuit (NaN where none exist)."""
+    sub = state.loc[state["asset_type"] == asset_type]
+    ci = circuit_ids.get_indexer(sub["circuit_id"])
+    known = ci >= 0
+    hit = (sub["subtype"].to_numpy() == subtype)[known]
+    total = np.bincount(ci[known], minlength=len(circuit_ids)).astype(np.float64)
+    part = np.bincount(ci[known][hit], minlength=len(circuit_ids)).astype(np.float64)
+    return np.where(total > 0, part / np.maximum(total, 1.0), np.nan)
+
+
+def equipment_grids(
+    inventory: pd.DataFrame,
+    events: pd.DataFrame,
+    circuit_ids: pd.Index,
+    start: pd.Timestamp,
+    n_days: int,
+) -> dict[str, np.ndarray]:
+    """Equipment age and share features on the ``(n_days, n_circuits)`` grid (float32).
+
+    For each calendar month the inventory is rolled forward with the events dated up to the day
+    BEFORE the month's first day (``asset_state``); ages are measured at each day D of the month.
+    """
+    n_circuits = len(circuit_ids)
+    names = (
+        "pole_age_mean",
+        "pole_age_p90",
+        "share_poles_over_60",
+        "transformer_age_mean",
+        "porcelain_cutout_share",
+        "sic_arrester_share",
+        "covered_conductor_share",
+    )
+    out = {name: np.full((n_days, n_circuits), np.nan, dtype=np.float32) for name in names}
+    days = pd.date_range(start, periods=n_days)
+    centers = np.arange(n_circuits) * _KEY_STRIDE
+    old_days = POLE_OLD_YEARS * DAYS_PER_YEAR
+    for month, index in pd.Series(np.arange(n_days)).groupby(
+        [days.year.to_numpy(), days.month.to_numpy()]
+    ):
+        first = pd.Timestamp(year=month[0], month=month[1], day=1)
+        state = asset_state(inventory, events, first - pd.Timedelta(days=1))
+        poles = _age_summary(state, "pole", circuit_ids)
+        xfmr = _age_summary(state, "transformer", circuit_ids)
+        shares = {
+            "porcelain_cutout_share": _share(state, "cutout", "porcelain", circuit_ids),
+            "sic_arrester_share": _share(state, "arrester", "sic", circuit_ids),
+            "covered_conductor_share": _share(state, "conductor", "covered", circuit_ids),
+        }
+        rows = index.to_numpy()
+        day_off = _offsets(days[rows])
+        has_poles = poles["counts"] > 0
+        for row, d in zip(rows, day_off, strict=True):
+            out["pole_age_mean"][row] = (d - poles["mean"]) / DAYS_PER_YEAR
+            out["pole_age_p90"][row] = (d - poles["low_quantile"]) / DAYS_PER_YEAR
+            below = np.searchsorted(poles["keys"], centers + (d - old_days), side="left")
+            count = below - poles["starts"]
+            out["share_poles_over_60"][row] = np.where(
+                has_poles, count / np.maximum(poles["counts"], 1.0), np.nan
+            )
+            out["transformer_age_mean"][row] = (d - xfmr["mean"]) / DAYS_PER_YEAR
+            for name, share in shares.items():
+                out[name][row] = share
+    return out
+
+
+def condition_grids(
+    circuits: pd.DataFrame,
+    trims: pd.DataFrame,
+    equipment: pd.DataFrame,
+    equipment_events: pd.DataFrame,
+    cfg_condition: dict[str, Any],
+    start: pd.Timestamp,
+    n_days: int,
+) -> dict[str, np.ndarray]:
+    """Circuit-condition grids known by the end of D-1 (``veg_wind_exposure`` is added later).
+
+    ``circuits`` rows define the column order. ``cfg_condition`` is ``synthetic.condition``.
+    """
+    circuit_ids = pd.Index(circuits["circuit_id"])
+    burn_in = pd.Timestamp(cfg_condition["burn_in_start"])
+    if start < burn_in:
+        raise ValueError(f"grid start {start.date()} is before condition.burn_in_start")
+    days = pd.date_range(start, periods=n_days)
+    since = years_since_last_cycle_trim(trims, circuit_ids, days)
+    target = float(cfg_condition["trim"]["target_cycle_years"])
+    canopy = pd.Series(circuits["tree_canopy_pct"].to_numpy(dtype=float), index=circuit_ids)
+    estimate = encroachment_estimate(
+        trims,
+        canopy,
+        pd.date_range(burn_in, days[-1]),
+        cfg_condition["vegetation"],
+        float(cfg_condition["trim"]["hotspot_reset_fraction"]),
+    )
+    first = (start - burn_in).days
+    grids = {
+        "years_since_trim": since,
+        "trim_overdue_yrs": np.maximum(since - np.float32(target), np.float32(0.0)),
+        "veg_encroach_est": estimate[first : first + n_days],
+        **equipment_grids(equipment, equipment_events, circuit_ids, start, n_days),
+        "replacements_365d": replacement_grid(equipment_events, circuit_ids, start, n_days),
+    }
+    return {name: grid.astype(np.float32) for name, grid in grids.items()}
+
+
 def _county_day(county: pd.DataFrame, preds: pd.DataFrame, start: Any, end: Any) -> pd.DataFrame:
     """County weather joined with the stacked M1/M2 outputs for the B_day_ahead scenario."""
     _check_columns(county, _COUNTY_COLUMNS, "county_features")
@@ -295,16 +536,24 @@ def build_circuit_day(
     preds: pd.DataFrame,
     start: Any,
     end: Any,
+    trims: pd.DataFrame,
+    equipment: pd.DataFrame,
+    equipment_events: pd.DataFrame,
+    cfg_condition: dict[str, Any],
 ) -> pd.DataFrame:
-    """Assemble the circuit x day table (SYNTHETIC circuits, singles and AMI; real weather).
+    """Assemble the circuit x day table (SYNTHETIC circuits, singles, AMI and condition records).
 
     ``start`` and ``end`` are the first and last local dates of the calendar grid. History and
     AMI windows are computed on the full calendar grid and truncated at ``start`` (the first
-    days of the grid therefore see shorter windows).
+    days of the grid therefore see shorter windows). ``cfg_condition`` is ``synthetic.condition``;
+    ``start`` must not precede its ``burn_in_start``.
     """
     _check_columns(circuits, _CIRCUIT_COLUMNS, "circuits")
     _check_columns(singles, _SINGLES_COLUMNS, "singles")
     _check_columns(ami, _AMI_COLUMNS, "ami_daily")
+    _check_columns(trims, _TRIM_COLUMNS, "trim_events")
+    _check_columns(equipment, _EQUIPMENT_COLUMNS, "equipment")
+    _check_columns(equipment_events, _EVENT_COLUMNS, "equipment_events")
     start, end = pd.Timestamp(start), pd.Timestamp(end)
     circuits = circuits.reset_index(drop=True)
     if circuits["circuit_id"].duplicated().any():
@@ -320,6 +569,9 @@ def build_circuit_day(
     n_hidden = _count_grid(di_s[hidden], ci_s[hidden], n_days, n_circuits)
     history = history_grids(n_singles)
     ami_grids = ami_feature_grids(ami, circuit_ids, start, n_days)
+    condition = condition_grids(
+        circuits, trims, equipment, equipment_events, cfg_condition, start, n_days
+    )
 
     county_day = _county_day(county, preds, start, end)
     static = circuits.loc[:, list(_CIRCUIT_COLUMNS)].copy()
@@ -345,10 +597,9 @@ def build_circuit_day(
     columns["y_single"] = (count > 0).astype(np.int8)
     columns["n_singles"] = count
     columns["n_hidden_singles"] = take(n_hidden)
-    for name in ("length_mi", "pct_overhead", "tree_canopy_pct", "pole_age_yrs"):
+    for name in ("length_mi", "pct_overhead", "tree_canopy_pct", "n_customers", "voltage_kv"):
         columns[name] = base[name].to_numpy(dtype=np.float32)
-    for name in ("years_since_trim", "n_customers", "voltage_kv", "rural"):
-        columns[name] = base[name].to_numpy(dtype=np.float32)
+    columns["rural"] = base["rural"].to_numpy(dtype=np.float32)
     for name in (*WEATHER_FEATURES, *SEASON_FEATURES, *COUNTY_MODEL_FEATURES):
         columns[name] = base[name].to_numpy(dtype=np.float32)
     columns["leaf_canopy"] = columns["leaf_on"] * columns["tree_canopy_pct"]
@@ -356,6 +607,11 @@ def build_circuit_day(
     columns["exposure"] = np.log(np.maximum(overhead_mi, EXPOSURE_FLOOR)).astype(np.float32)
     for name, grid in history.items():
         columns[name] = take(grid)
+    for name, grid in condition.items():
+        columns[name] = take(grid)
+    columns["veg_wind_exposure"] = (
+        columns["veg_encroach_est"] * columns["leaf_on"] * columns[GUST_COLUMN]
+    )
     for name, grid in ami_grids.items():
         values = take(grid)
         values[~has_ami] = np.nan  # circuits without AMI have no AMI features
@@ -419,7 +675,12 @@ def run(cfg: Config, force: bool = False) -> dict[str, Any]:
 
     start = pd.Timestamp(year=min(int(y) for y in cfg.get("years.train")), month=1, day=1)
     end = pd.Timestamp(year=max(int(y) for y in cfg.get("years.test")), month=12, day=31)
-    tables = {name: pd.read_parquet(path) for name, path in paths.items()}
+    tables = {
+        name: read_table(path, INPUT_CONTRACTS[name])
+        if name in INPUT_CONTRACTS
+        else pd.read_parquet(path)
+        for name, path in paths.items()
+    }
     logger.info("building circuit-day features %s..%s", start.date(), end.date())
     day = build_circuit_day(
         tables["circuits.parquet"],
@@ -429,6 +690,10 @@ def run(cfg: Config, force: bool = False) -> dict[str, Any]:
         tables["county_predictions.parquet"],
         start,
         end,
+        tables["trim_events.parquet"],
+        tables["equipment.parquet"],
+        tables["equipment_events.parquet"],
+        cfg.syn("condition"),
     )
     write_table(day, out_path)
     summary = _summary(out_path, time.perf_counter() - started, skipped=False)

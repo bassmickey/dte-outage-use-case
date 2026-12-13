@@ -1,12 +1,16 @@
-"""AMI Signals (SYNTHETIC): daily meter events for one circuit, and a flagged voltage waveform.
+"""AMI Alerts (SYNTHETIC meters): precursor alerts for the forecast day, one circuit's AMI timeline,
+and a flagged voltage waveform.
 
-AMI signals, waveforms and circuit risk are synthetic. The page shows how the signals would look
-under our assumptions; it does not show measured utility data.
+Meter data is synthetic and the alerts are illustrative. A forecast for day D sees meter data only
+through D-2 (``app.ami_alerts.lag_days``), so every alert on this page is built from data a forecast
+issued on D-1 could have had.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Mapping
+from typing import Any
 
 import pandas as pd
 import streamlit as st
@@ -15,10 +19,33 @@ from outage.ui import charts
 from outage.ui import data as ui_data
 from outage.ui.format import fmt_int, fmt_ratio
 from outage.ui.views import common
+from outage.ui.views.condition import forecast_days
 
 WINDOW_DAYS = 30
 NORMAL_KIND = "normal"
 WAVEFORM_COLUMNS = ("Measure", "Normal", "Flagged")
+ALERT_DEFAULTS: dict[str, Any] = {
+    "lag_days": 2,
+    "window_days": 7,
+    "high_signatures": 3,
+    "medium_signatures": 1,
+    "sag_quantile": 0.95,
+}
+ALERT_COLUMNS = (
+    "Severity",
+    "Circuit",
+    "County",
+    "Customers",
+    "Signatures",
+    "Sags",
+    "Momentaries",
+    "Meter data window",
+)
+CALM_DAY_NOTE = (
+    "These alerts matter most on calm days. When the weather is quiet, a failing part would "
+    "otherwise cause a lone outage, and a truck roll with no storm to explain it. A patrol can "
+    "find the part before it fails."
+)
 
 
 def ami_dates(ami: pd.DataFrame, risk: pd.DataFrame) -> list[dt.date]:
@@ -51,6 +78,8 @@ def showcase(
     ``lag`` days before it: what a forecast issued the day before could have seen. Days whose
     readings repeat the previous day exactly (stuck meters) are not counted. Earliest day, then
     lowest circuit id, on a tie.
+
+    This uses actual singles, so it is a backtest check, not a default for the page.
     """
     if ami.empty or "incipient_signature_count" not in ami.columns or not dates:
         return None
@@ -92,6 +121,70 @@ def default_ami_circuit(day_risk: pd.DataFrame, ids: list[str]) -> str:
     return str(best["circuit_id"])
 
 
+def ami_thresholds(config: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Alert settings for :func:`outage.ui.data.ami_alerts`: ``app.ami_alerts`` over defaults."""
+    given = config or {}
+    return {key: given.get(key, default) for key, default in ALERT_DEFAULTS.items()}
+
+
+def meter_data_end(day: dt.date, lag_days: int) -> dt.date:
+    """The last day of meter data a forecast for ``day`` can use (``lag_days`` before it)."""
+    return day - dt.timedelta(days=lag_days)
+
+
+def alert_window_label(window_end: Any, window_days: int) -> str:
+    """The alert's meter-data window as text, e.g. "Jun 24 to Jun 30, 2024"."""
+    end = pd.Timestamp(window_end)
+    start = end - pd.Timedelta(days=window_days - 1)
+    return f"{start:%b %d} to {end:%b %d, %Y}"
+
+
+def alert_table(
+    alerts: pd.DataFrame,
+    circuits: pd.DataFrame,
+    names: Mapping[str, str],
+    window_days: int,
+) -> pd.DataFrame:
+    """The alert list for display and CSV: one row per alert, in the order the alerts came in.
+
+    Counts stay numeric so the CSV loads into other tools. The customer count and county come
+    from the circuit table; a county with no name shows its FIPS code.
+    """
+    if alerts.empty:
+        return pd.DataFrame(columns=list(ALERT_COLUMNS))
+    info = circuits[["circuit_id", "county_fips", "n_customers"]]
+    rows = alerts.merge(info, on="circuit_id", how="left")
+    return pd.DataFrame(
+        {
+            "Severity": rows["severity"].str.capitalize(),
+            "Circuit": rows["circuit_id"],
+            "County": rows["county_fips"].map(names).fillna(rows["county_fips"]),
+            "Customers": rows["n_customers"].astype("Int64"),
+            "Signatures": rows["signatures"].round(0).astype("Int64"),
+            "Sags": rows["sags"].round(0).astype("Int64"),
+            "Momentaries": rows["momentaries"].round(0).astype("Int64"),
+            "Meter data window": rows["window_end"].map(
+                lambda end: alert_window_label(end, window_days)
+            ),
+        },
+        columns=list(ALERT_COLUMNS),
+    )
+
+
+def default_alert_circuit(
+    alerts: pd.DataFrame, day_risk: pd.DataFrame, ids: list[str]
+) -> tuple[str, str]:
+    """``(circuit, reason)`` for the page's default: the top alert's AMI circuit.
+
+    With no alert on an AMI circuit that day, the circuit with the highest M5 risk. ``ids`` must
+    not be empty.
+    """
+    listed = alerts.loc[alerts["circuit_id"].isin(ids), "circuit_id"]
+    if not listed.empty:
+        return str(listed.iloc[0]), "top alert"
+    return default_ami_circuit(day_risk, ids), "no alert, highest M5 risk"
+
+
 def waveform_kinds(metrics: pd.DataFrame) -> list[str]:
     """Flagged event kinds (every kind except normal), sorted."""
     return sorted(str(k) for k in metrics["kind"].unique() if k != NORMAL_KIND)
@@ -131,34 +224,46 @@ def waveform_table(normal: dict, event: dict, event_name: str) -> pd.DataFrame:
     return pd.DataFrame(records, columns=["Measure", "Normal", event_name])
 
 
-@st.cache_data(show_spinner=False)
-def _choices(stamp: int) -> tuple[list[dt.date], tuple[dt.date, str] | None]:
-    """Selectable days and the showcase pick, computed once per data build."""
-    ami = ui_data.load_table("app_ami")
-    dates = ami_dates(ami, ui_data.load_table("app_circuit_risk"))
-    return dates, showcase(ami, dates)
-
-
-def _timeline(ami: pd.DataFrame, circuits: pd.DataFrame) -> None:
-    dates, shown = _choices(common.data_stamp())
-    if not dates:
-        common.not_available("Days with both AMI signals and circuit risk")
-        return
-    day = st.selectbox(
-        "Date",
-        options=dates,
-        index=dates.index(shown[0] if shown else default_ami_date(ami, dates)),
-        format_func=lambda d: f"{d:%b %d, %Y}",
-        key="ami_date",
+def _alerts(
+    day: dt.date,
+    circuits: pd.DataFrame,
+    names: Mapping[str, str],
+    thresholds: Mapping[str, Any],
+) -> pd.DataFrame:
+    """Draw the alert list for ``day``; returns the alerts for the circuit default."""
+    alerts = ui_data.ami_alerts(day, **thresholds)
+    lag = int(thresholds["lag_days"])
+    window = int(thresholds["window_days"])
+    table = alert_table(alerts, circuits, names, window)
+    st.subheader(f"Precursor alerts for {day:%a %b %d, %Y}")
+    st.caption(
+        f"Meter data through {meter_data_end(day, lag):%b %d, %Y}, {lag} days before the forecast "
+        f"day. Each alert sums the last {window} days: incipient-fault signatures, sags and "
+        f"momentaries. High: at least {thresholds['high_signatures']} signatures. Medium: at "
+        f"least {thresholds['medium_signatures']} signature, or sags above the "
+        f"{float(thresholds['sag_quantile']):.0%} quantile of AMI circuits."
     )
+    st.caption(CALM_DAY_NOTE)
+    if table.empty:
+        st.info("No AMI circuit has a precursor alert for this day.")
+    else:
+        st.dataframe(table, hide_index=True, width="stretch")
+    st.download_button(
+        "Download alerts (CSV)",
+        data=table.to_csv(index=False),
+        file_name=f"ami_alerts_{day:%Y-%m-%d}.csv",
+        mime="text/csv",
+        key="ami_alerts_csv",
+    )
+    return alerts
+
+
+def _timeline(day: dt.date, alerts: pd.DataFrame, ami: pd.DataFrame, circuits: pd.DataFrame):
     ids = ami_circuit_ids(circuits, ami)
     if not ids:
         common.not_available("AMI circuit list")
         return
-    if shown and shown[0] == day and shown[1] in ids:
-        default, why = shown[1], "a single that AMI signatures announced"
-    else:
-        default, why = default_ami_circuit(ui_data.circuit_day(day, "M5"), ids), "highest M5 risk"
+    default, why = default_alert_circuit(alerts, ui_data.circuit_day(day, "M5"), ids)
     circuit = st.selectbox(
         f"AMI circuit (default: {why})",
         options=ids,
@@ -215,20 +320,24 @@ def _waveforms() -> None:
 
 
 def _content() -> None:
-    st.title("AMI Signals")
+    st.title("AMI Alerts")
     common.synthetic_banner()
     ami = ui_data.load_table("app_ami")
-    risk = ui_data.load_table("app_circuit_risk")
     circuits = ui_data.load_table("app_circuits")
-    if ami.empty or risk.empty:
+    days = forecast_days(ui_data.load_table("app_county_daily"))
+    if ami.empty or not days:
         common.not_available("AMI signals")
         return
-    _timeline(ami, circuits)
+    day = common.issue_date(days, "ami")
+    thresholds = ami_thresholds(common.app_config().get("app.ami_alerts"))
+    names = ui_data.county_names()
+    alerts = _alerts(day, circuits, names, thresholds)
+    _timeline(day, alerts, ami, circuits)
     _waveforms()
 
 
 def render() -> None:
-    """Draw the AMI Signals page (stops with a notice when the app tables are missing)."""
+    """Draw the AMI Alerts page (stops with a notice when the app tables are missing)."""
     common.no_data_stop()
     _content()
     common.footer()

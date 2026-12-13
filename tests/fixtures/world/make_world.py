@@ -20,6 +20,10 @@ Responses written (all small; the large ones are gzipped, the test decompresses 
 * ``asos/``        one hourly METAR CSV per station and year (IEM ``asos.py`` format)
 * ``nbm/``         one NBS CSV per station and year (IEM ``mos.py`` format): a 13 UTC run every
                    day, valid 5 to 71 hours ahead, so the D-1 and D-2 cutoffs always find a run
+* ``canopy/``      one gzipped uncompressed GeoTIFF per tree-canopy tile and year (the MRLC WCS
+                   response for the tile's bbox), covering the 3 counties padded by 3 km
+* ``acs/``         the ACS B25034 summary ``.dat`` with the world's 12 Michigan tracts (plus a
+                   Minnesota tract and a national row the reader must skip)
 
 ``settings.yaml`` and ``synthetic.yaml`` in this folder are hand-written, not generated.
 Every circuit, single and AMI value is produced later by the pipeline itself.
@@ -30,6 +34,7 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import struct
 import tempfile
 import zipfile
 from datetime import date, datetime, timedelta
@@ -84,6 +89,16 @@ STATIONS = {
     "DTW": {"name": "DETROIT METRO AIRPORT", "lat": 42.2124, "lon": -83.3534, "scale": 1.00},
     "PTK": {"name": "OAKLAND COUNTY INTL", "lat": 42.6653, "lon": -83.4188, "scale": 0.93},
 }
+# Tree canopy (NLCD grid, EPSG:3857). The origin is north-west of the three counties; tiles are
+# 64 px x 1 km = 64 km, so the world needs only a handful of them. Must match
+# tests/fixtures/world/settings.yaml condition_data.canopy.
+CANOPY_YEAR = 2018  # also circuits.canopy_year in synthetic.yaml
+CANOPY_PIXEL_M = 1000.0
+CANOPY_TILE_PX = 64
+CANOPY_ORIGIN = (-9_418_000.0, 5_420_000.0)  # upper-left corner of the native grid, metres
+CANOPY_PAD_M = 3_000.0  # the canopy step pads each county box by this much
+EARTH_RADIUS_M = 6_378_137.0
+ACS_NAME = "acsdt5y2023-b25034.dat"  # the name of the URL in settings.yaml
 # Neighbor-state networks: every station is far outside the 50 km buffer and must be dropped.
 NEIGHBORS = {
     "OH_ASOS": ("CLE", "CLEVELAND HOPKINS", 41.4117, -81.8519, "OH"),
@@ -95,12 +110,16 @@ NEIGHBORS = {
 # ----------------------------------------------------------------------------- byte helpers
 
 
-def gz(text: str) -> bytes:
-    """Gzip ``text`` with a fixed header time so reruns are byte-identical."""
+def gz_bytes(data: bytes) -> bytes:
+    """Gzip ``data`` with a fixed header time so reruns are byte-identical."""
     buf = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=0) as fh:
-        fh.write(text.encode("utf-8"))
+        fh.write(data)
     return buf.getvalue()
+
+
+def gz(text: str) -> bytes:
+    return gz_bytes(text.encode("utf-8"))
 
 
 def write_text(path: Path, text: str, bom: bool = False) -> None:
@@ -428,6 +447,104 @@ def write_station_files(out: Path) -> None:
         )
 
 
+# ----------------------------------------------------------------------------- condition data
+
+
+def mercator(lat, lon):
+    """Spherical Web Mercator (EPSG:3857) x, y in metres, as the canopy step projects them."""
+    x = EARTH_RADIUS_M * np.radians(np.asarray(lon, dtype=float))
+    y = EARTH_RADIUS_M * np.log(np.tan(np.pi / 4.0 + np.radians(np.asarray(lat, dtype=float)) / 2))
+    return x, y
+
+
+def canopy_tiles() -> list[tuple[int, int]]:
+    """Every tile (ix, iy) that meets a county box padded by CANOPY_PAD_M, sorted."""
+    size = CANOPY_TILE_PX * CANOPY_PIXEL_M
+    ox, oy = CANOPY_ORIGIN
+    tiles: set[tuple[int, int]] = set()
+    for info in COUNTIES.values():
+        lon0, lat0, lon1, lat1 = info["box"]
+        x0, y0 = mercator(lat0, lon0)
+        x1, y1 = mercator(lat1, lon1)
+        ix_min = int(np.floor((float(x0) - CANOPY_PAD_M - ox) / size))
+        ix_max = int(np.floor((float(x1) + CANOPY_PAD_M - ox) / size))
+        iy_min = int(np.floor((oy - (float(y1) + CANOPY_PAD_M)) / size))
+        iy_max = int(np.floor((oy - (float(y0) - CANOPY_PAD_M)) / size))
+        tiles.update(
+            (ix, iy) for ix in range(ix_min, ix_max + 1) for iy in range(iy_min, iy_max + 1)
+        )
+    return sorted(tiles)
+
+
+def tiff_bytes(pixels: np.ndarray) -> bytes:
+    """An uncompressed 8-bit, single-strip, big-endian classic TIFF (the MRLC layout)."""
+    height, width = pixels.shape
+    data = np.ascontiguousarray(pixels, dtype=np.uint8).tobytes()
+    # (tag, field type, value); type 3 = SHORT, 4 = LONG. StripOffsets is patched below.
+    tags = [
+        (256, 4, width),
+        (257, 4, height),
+        (258, 3, 8),
+        (259, 3, 1),
+        (262, 3, 1),
+        (273, 4, 0),
+        (277, 3, 1),
+        (278, 4, height),
+        (279, 4, len(data)),
+    ]
+    ifd_pos = 8
+    data_pos = ifd_pos + 2 + 12 * len(tags) + 4
+    ifd = struct.pack(">H", len(tags))
+    for tag, ftype, value in tags:
+        if tag == 273:
+            value = data_pos
+        field = struct.pack(">H2x", value) if ftype == 3 else struct.pack(">I", value)
+        ifd += struct.pack(">HHI", tag, ftype, 1) + field
+    ifd += struct.pack(">I", 0)
+    return b"MM" + struct.pack(">HI", 42, ifd_pos) + ifd + data
+
+
+def canopy_pixels(ix: int, iy: int) -> np.ndarray:
+    """Canopy percent on one tile's pixel centres: a smooth field plus seeded noise."""
+    size = CANOPY_TILE_PX
+    ox, oy = CANOPY_ORIGIN
+    cols = ix * size + np.arange(size) + 0.5
+    rows = iy * size + np.arange(size) + 0.5
+    xx, yy = np.meshgrid(ox + cols * CANOPY_PIXEL_M, oy - rows * CANOPY_PIXEL_M)
+    rng = np.random.default_rng([CANOPY_YEAR, ix + 100, iy + 100])
+    pct = 38.0 + 22.0 * np.sin(xx / 18_000.0) * np.cos(yy / 15_000.0)
+    pct = pct + rng.normal(0.0, 4.0, size=(size, size))
+    out = np.clip(np.round(pct), 0, 100).astype(np.uint8)
+    out[:3, :3] = 255  # no-data codes, as the product uses for water and edges
+    return out
+
+
+def write_canopy(out: Path) -> None:
+    for ix, iy in canopy_tiles():
+        path = out / "canopy" / str(CANOPY_YEAR) / f"tcc_{ix}_{iy}.tif.gz"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(gz_bytes(tiff_bytes(canopy_pixels(ix, iy))))
+
+
+def write_acs(out: Path) -> None:
+    """The B25034 summary file: header, a national row, a Minnesota tract and the world's tracts."""
+    rng = np.random.default_rng(4242)
+    columns = ["GEO_ID", *(f"B25034_E{i:03d}" for i in range(1, 12))]
+    lines = ["|".join(columns)]
+
+    def row(geo_id: str, bins: np.ndarray) -> str:
+        total = int(bins.sum())
+        return "|".join([geo_id, str(total), *(str(int(v)) for v in bins)])
+
+    lines.append(row("0100000US", rng.integers(0, 3_000_000, size=10)))
+    lines.append(row("1400000US27001000100", rng.integers(0, 200, size=10)))
+    for fips, info in COUNTIES.items():
+        for i in range(len(info["tracts"])):
+            geoid = fips + f"{500100 + 100 * i:06d}"
+            lines.append(row(f"1400000US{geoid}", rng.integers(0, 400, size=10)))
+    write_text(out / ACS_NAME, "\n".join(lines) + "\n")
+
+
 # ----------------------------------------------------------------------------- driver
 
 
@@ -450,6 +567,8 @@ def main() -> None:
     write_text(WORLD / "eaglei" / "DQI.csv", "year,dqi\n2023,0.9\n")
     census_files(WORLD / "census")
     write_station_files(WORLD / "stations")
+    write_canopy(WORLD)
+    write_acs(WORLD / "acs")
 
     listing = ["<html><body><pre>"]
     for year in YEARS:

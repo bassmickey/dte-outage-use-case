@@ -9,7 +9,8 @@ decides how a page starts, ends and degrades when a table is missing.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import datetime as dt
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -60,41 +61,51 @@ class PageSpec:
 PAGES: tuple[PageSpec, ...] = (
     PageSpec(
         "home.py",
-        "Home",
-        ":material/home:",
+        "Tomorrow",
+        ":material/today:",
         "",  # the default page is served at the root URL
-        "What the app predicts and how much of it is real",
+        "What is coming tomorrow, where, and how much work it means",
         default=True,
     ),
     PageSpec(
         "statewide_outlook.py",
-        "Statewide Outlook",
+        "Storm Outlook",
         ":material/map:",
-        "statewide",
-        "Real county outages and forecasts",
+        "storm",
+        "Real county outages and day-ahead forecasts",
     ),
     PageSpec(
-        "singles_planner.py",
-        "Singles Planner",
+        "crew_plan.py",
+        "Crew Plan",
         ":material/engineering:",
-        "planner",
-        "Synthetic circuit risk and crew sweep",
+        "crew",
+        "Work areas and ranked sweep lists, with the reason for each circuit",
     ),
     PageSpec(
-        "ami_signals.py",
-        "AMI Signals",
+        "circuit_condition.py",
+        "Circuit Condition",
+        ":material/forest:",
+        "condition",
+        "Vegetation and aged-equipment hotspots to act on before the weather",
+    ),
+    PageSpec(
+        "ami_alerts.py",
+        "AMI Alerts",
         ":material/sensors:",
         "ami",
-        "Synthetic meter signals and waveforms",
+        "Meter precursor alerts, circuit timelines and waveforms",
     ),
     PageSpec(
         "about_the_data.py",
         "About the Data",
         ":material/info:",
         "about",
-        "Sources, coverage and the generator",
+        "Sources, and what is real or synthetic, field by field",
     ),
 )
+
+ISSUE_DAY_KEY = "issue_day"  # shared across pages; each page's widget has its own key
+ISSUE_LABEL = "Forecast day"
 
 
 @st.cache_resource(show_spinner=False)
@@ -196,6 +207,39 @@ def no_data_stop() -> None:
         return
     footer()
     st.stop()
+
+
+def shared_day(days: Sequence[dt.date]) -> dt.date:
+    """The issue day every page shares: the last one picked, clamped to ``days``, else the last."""
+    first, last = min(days), max(days)
+    picked = st.session_state.get(ISSUE_DAY_KEY, last)
+    return min(max(picked, first), last)
+
+
+def issue_date(days: Sequence[dt.date], page_key: str) -> dt.date:
+    """Forecast-day picker shared by every page (changing it on one page changes it on all).
+
+    Each page draws its own widget (key ``issue_<page_key>``) seeded from the shared day, and
+    writes the pick back to ``st.session_state[ISSUE_DAY_KEY]``. Returns the forecast day D; the
+    forecast for D is issued on D-1.
+    """
+    picked = st.date_input(
+        ISSUE_LABEL,
+        value=shared_day(days),
+        min_value=min(days),
+        max_value=max(days),
+        key=f"issue_{page_key}",
+        help="The day the outages would happen. The forecast is issued the morning before.",
+    )
+    st.session_state[ISSUE_DAY_KEY] = picked
+    st.caption(issue_caption(picked))
+    return picked
+
+
+def issue_caption(day: dt.date) -> str:
+    """One line: the forecast day and when its forecast was issued."""
+    issued = day - dt.timedelta(days=1)
+    return f"Outlook for {day:%a %b %d, %Y}, issued {issued:%a %b %d} about 10:00 ET"
 
 
 def driver_text(values: Iterable[Any]) -> str:

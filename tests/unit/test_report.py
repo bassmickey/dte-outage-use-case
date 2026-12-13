@@ -367,11 +367,11 @@ def test_circuit_models_use_stable_order_and_skip_non_blocks(cfg):
     _, text = _run(cfg, {"circuit_metrics.json": {"models": models}})
     # Assert
     expected = [
-        "M4_base",
-        "M4 · without AMI",
-        "M5_base",
-        "M5 · with AMI",
-        "M5 · 50% AMI",
+        report.CIRCUIT_LABELS["M4_base"],
+        report.CIRCUIT_LABELS["M4"],
+        report.CIRCUIT_LABELS["M5_base"],
+        report.CIRCUIT_LABELS["M5"],
+        report.CIRCUIT_LABELS["M5_cov50"],
         "A_other",
         "Z_extra",
     ]
@@ -387,21 +387,50 @@ def test_circuit_scores_and_capture_rows(cfg):
     _, text = _run(cfg, {"circuit_metrics.json": circuit})
     # Assert
     section = _section(text, "## Circuit models")
-    rows = [_cells(line) for line in section.splitlines() if line.startswith("| M5 · with AMI |")]
+    label = report.CIRCUIT_LABELS["M5"]
+    rows = [_cells(line) for line in section.splitlines() if line.startswith(f"| {label} |")]
     scores, capture = rows
-    assert scores[1:] == ["1,000", "0.200", "0.700", "0.050", "0.060"]
+    assert scores[1:] == ["1,000", "0.200", "0.700", "0.050", "0.060", "0.180"]
     assert capture[1:] == ["0.050", "0.180", "0.280", "0.030", "0.120", "0.200"]
 
 
-def test_circuit_uplift_condition_and_generator_blocks_render_generically(cfg):
-    # Arrange
-    circuit = {
-        "models": {"M5": CIRCUIT_BLOCK},
+def _uplift_circuit() -> dict[str, Any]:
+    """A circuit file with all five models and the new uplift and ceiling blocks."""
+    models = {
+        name: {**CIRCUIT_BLOCK, "pr_auc": 0.2 + i / 100}
+        for i, name in enumerate(report.CIRCUIT_ORDER)
+    }
+    pair = {
+        "pr_auc_delta": 0.05,
+        "roc_auc_delta": 0.04,
+        "brier_delta": -0.005,
+        "capture_top_1pct_delta": 0.01,
+        "capture_top_5pct_delta": 0.04,
+        "capture_top_10pct_delta": 0.05,
+        "capture_hidden_top_1pct_delta": 0.0,
+        "capture_hidden_top_5pct_delta": 0.01,
+        "capture_hidden_top_10pct_delta": -0.02,
+    }
+    return {
+        "models": models,
         "ami_uplift": {"pr_auc_delta": 0.0133, "capture_top_5pct_delta": 0.025, "dropped": [1]},
-        "condition_uplift": {"by_condition": {"wet": {"pr_auc_delta": 0.02}}, "label": "demo"},
-        "generator_ceiling": {"pr_auc": 0.5},
+        "condition_uplift": {
+            "M4_vs_M4_base": dict(pair),
+            "M5_vs_M5_base": {**pair, "pr_auc_delta": 0.03, "brier_delta": -0.002},
+        },
+        "generator_ceiling": {
+            "n_rows": 1000,
+            "base_rate": 0.06,
+            "observed": {"pr_auc": 0.5, "roc_auc": 0.9},
+            "dayahead": {"pr_auc": 0.45, "roc_auc": 0.88},
+        },
         "notes": "synthetic layer",
     }
+
+
+def test_circuit_uplift_condition_and_ceiling_tables(cfg):
+    # Arrange
+    circuit = _uplift_circuit()
     # Act
     _, text = _run(cfg, {"circuit_metrics.json": circuit})
     # Assert
@@ -409,12 +438,63 @@ def test_circuit_uplift_condition_and_generator_blocks_render_generically(cfg):
     assert "**AMI uplift (illustrative)**" in section
     assert "| pr_auc_delta | 0.013 |" in section
     assert "dropped" not in section
-    assert "**Condition uplift**" in section
-    assert "| by_condition.wet.pr_auc_delta | 0.020 |" in section
-    assert "| label | demo |" in section
-    assert "**Generator ceiling**" in section
-    assert "| pr_auc | 0.500 |" in section
+    assert "**Condition uplift** (SYNTHETIC)" in section
+    headers = next(line for line in section.splitlines() if line.startswith("| Change |"))
+    assert _cells(headers) == ["Change", "M4 − M4 base", "M5 − M5 base"]
+    assert _row(section, "PR-AUC") == ["PR-AUC", "+0.050", "+0.030"]
+    assert _row(section, "Brier (lower is better)") == [
+        "Brier (lower is better)",
+        "-0.005",
+        "-0.002",
+    ]
+    assert _row(section, "Top-5% capture (all singles)")[1] == "+0.040"
+    assert _row(section, "Top-10% capture (hidden)")[1] == "-0.020"
+    assert "**Generator ceiling** (evaluation only, SYNTHETIC)" in section
+    assert _row(section, "Observed weather") == ["Observed weather", "0.500", "0.900"]
+    assert _row(section, "Day-ahead forecast weather") == [
+        "Day-ahead forecast weather",
+        "0.450",
+        "0.880",
+    ]
+    assert "Scored on 1,000 test circuit-days with base rate 0.060." in section
     assert "Notes from the metrics file: synthetic layer." in section
+
+
+def test_circuit_models_table_lists_all_five_with_top5_capture(cfg):
+    # Arrange
+    circuit = _uplift_circuit()
+    # Act
+    _, text = _run(cfg, {"circuit_metrics.json": circuit})
+    # Assert
+    section = _section(text, "### Scores")
+    assert _cells(section.splitlines()[2])[-1] == "Top-5% capture"
+    for name in report.CIRCUIT_ORDER:
+        assert f"| {report.CIRCUIT_LABELS[name]} |" in section
+    assert _row(section, report.CIRCUIT_LABELS["M4_base"])[-1] == "0.180"
+
+
+def test_missing_uplift_keys_show_dashes_or_rerun_message(cfg):
+    # Arrange
+    circuit = {"models": {"M5": CIRCUIT_BLOCK}, "generator_ceiling": {"observed": {}}}
+    # Act
+    _, text = _run(cfg, {"circuit_metrics.json": circuit})
+    # Assert
+    section = _section(text, "## Circuit models")
+    assert NOT_RUN_TRAIN_CIRCUIT in _section(section, "**Condition uplift**")
+    assert "**AMI uplift (illustrative)**" in section
+    assert NOT_RUN_TRAIN_CIRCUIT in _section(section, "**AMI uplift (illustrative)**")
+    assert _row(section, "Observed weather") == ["Observed weather", "–", "–"]
+    assert "Scored on – test circuit-days" in section
+
+
+def test_generator_ceiling_none_says_how_to_produce_it(cfg):
+    # Arrange
+    circuit = {"models": {"M5": CIRCUIT_BLOCK}, "generator_ceiling": None}
+    # Act
+    _, text = _run(cfg, {"circuit_metrics.json": circuit})
+    # Assert
+    section = _section(text, "**Generator ceiling**")
+    assert "Not available (run `python -m outage synth`)." in section
 
 
 def test_circuit_without_uplift_or_models_says_so(cfg):
@@ -425,7 +505,7 @@ def test_circuit_without_uplift_or_models_says_so(cfg):
     # Assert
     section = _section(text, "## Circuit models")
     assert "No circuit model blocks in circuit_metrics.json." in section
-    assert "No uplift blocks in circuit_metrics.json." in section
+    assert NOT_RUN_TRAIN_CIRCUIT in _section(section, "**AMI uplift (illustrative)**")
 
 
 def test_circuit_without_file_says_how_to_produce_it(cfg):
@@ -542,7 +622,7 @@ def test_committed_metric_shapes_render_pr_auc_without_dashes(cfg):
     }
     for label, value in expected.items():
         assert _row(m1, label)[1] == f"{value:.3f}"
-    m4 = _row(_section(text, "## Circuit models"), "M4 · without AMI")
+    m4 = _row(_section(text, "## Circuit models"), report.CIRCUIT_LABELS["M4"])
     assert m4[2] == f"{circuit['models']['M4']['pr_auc']:.3f}"
     assert "Calibration passed | yes" in text
     assert RERUN_R2 in text

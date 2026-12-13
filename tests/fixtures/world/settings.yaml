@@ -57,6 +57,25 @@ census:
   tract_centers_url: https://www2.census.gov/geo/docs/reference/cenpop2020/tract/CenPop2020_Mean_TR26.txt
   simplify_tolerance_deg: 0.005
 
+# Same keys as config/settings.yaml. The world's canopy is a 1 km grid with 64 px tiles (64 km),
+# so the 3 counties need only a handful of tiles; sample_radius_m is widened so most circuits
+# still hit a pixel centre (a 400 m disc would usually miss a 1 km pixel).
+condition_data:
+  canopy:
+    wcs_url: https://www.mrlc.gov/geoserver/wcs
+    coverage: "mrlc_NLCD-Tree-Canopy_conus_year_data:NLCD-Tree-Canopy_conus_year_data"
+    years: [2018]
+    grid_origin_x: -9418000.0 # must match CANOPY_ORIGIN in make_world.py
+    grid_origin_y: 5420000.0
+    pixel_m: 1000.0
+    tile_px: 64
+    nodata_values: [254, 255]
+    sleep_s: 0.0
+    sample_radius_m: 1500
+  acs:
+    url: https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-b25034.dat
+    vintage: 2019-2023 ACS 5-year
+
 storm_events:
   base_url: https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/
   years: [2021, 2022, 2023]

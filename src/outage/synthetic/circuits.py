@@ -1,8 +1,10 @@
-"""Synthetic DTE circuit layer: one row per distribution circuit, plus a hidden health score.
+"""Synthetic DTE circuit layer: one row per distribution circuit, with REAL canopy where available.
 
 SYNTHETIC DATA. No circuit in this module is a real DTE circuit. Only the county-level inputs are
-real (census county and tract tables, and EAGLE-I/MCC customer counts). Every circuit's location,
-attributes and hidden health score is invented with a seeded random generator.
+real (census county and tract tables, and EAGLE-I/MCC customer counts), plus the tree canopy at each
+circuit's location: REAL NLCD Tree Canopy Cover (USFS) sampled at the invented point when
+``download-condition`` has fetched it. Every circuit's location and other attributes are invented
+with a seeded random generator.
 
 How the data is generated (every coefficient lives in config/synthetic.yaml, block ``circuits``):
 
@@ -14,12 +16,17 @@ How the data is generated (every coefficient lives in config/synthetic.yaml, blo
    in square miles, is below ``rural_density_per_sqmi``. Rural circuits get longer lines, more
    overhead construction and more tree cover on average.
 4. Other attributes come from the configured distributions. A county's customers are split across
-   its circuits so the county total is preserved exactly.
-5. ``health`` = normal noise + pole-age and tree-trim effects (lower is worse). It is written only
-   to ``circuits_hidden.parquet``. Models must never read that file.
+   its circuits so the county total is preserved exactly. Each circuit keeps the census tract it
+   was placed on (``tract_geoid``), which links it to the REAL ACS year-built proxy.
+5. ``tree_canopy_pct`` (0-1) is REAL NLCD canopy of year ``circuits.canopy_year``, the mean within
+   ``condition_data.canopy.sample_radius_m`` of the point (``canopy_source`` = "NLCD <year>").
+   Without canopy tiles, or where the sample has no valid pixel (water), the beta draw of step 4
+   is kept (``canopy_source`` = "synthetic").
+6. Trim history, equipment and the hidden time-varying health score come from
+   :mod:`outage.synthetic.condition` (see ``condition_tables``); none of them is drawn here.
 
-Outputs in ``data/processed``: ``circuits.parquet`` (contract "circuits") and
-``circuits_hidden.parquet``. Output is deterministic for a given seed in ``synthetic.yaml``.
+Outputs in ``data/processed``: ``circuits.parquet`` (contract "circuits"). Output is deterministic
+for a given seed in ``synthetic.yaml``.
 """
 
 from __future__ import annotations
@@ -131,7 +138,8 @@ def sample_locations(
 ) -> pd.DataFrame:
     """Place ``n`` circuits on population-weighted tracts of one county, then jitter them.
 
-    Returns columns ``lat``, ``lon`` and ``rural`` (int 0/1, from the sampled tract's density).
+    Returns columns ``lat``, ``lon``, ``rural`` (int 0/1, from the sampled tract's density) and
+    ``tract_geoid`` (the tract the circuit was placed on).
     """
     pop = county_tracts["population"].to_numpy(dtype=float)
     pick = rng.choice(len(county_tracts), size=n, p=pop / pop.sum())
@@ -147,7 +155,12 @@ def sample_locations(
     rural_tract = density < rural_density
     lat, lon = jitter_points(rng, tract_lat[pick], tract_lon[pick], *jitter_km)
     return pd.DataFrame(
-        {"lat": lat, "lon": lon, "rural": rural_tract[pick].astype(np.int64)},
+        {
+            "lat": lat,
+            "lon": lon,
+            "rural": rural_tract[pick].astype(np.int64),
+            "tract_geoid": county_tracts["tract_geoid"].to_numpy(dtype=object)[pick],
+        },
     )
 
 
@@ -161,7 +174,7 @@ def draw_attributes(
     rural: np.ndarray,
     syn: Mapping[str, Any],
 ) -> pd.DataFrame:
-    """Draw length, overhead share, canopy, pole age, trim age, voltage and AMI flag.
+    """Draw length, overhead share, canopy (fallback for REAL canopy), voltage and AMI flag.
 
     ``rural`` is a boolean array with one entry per circuit. Customer counts are handled by
     :func:`split_customers`.
@@ -171,8 +184,6 @@ def draw_attributes(
     length_cfg = syn["length_mi_lognormal"]
     overhead_cfg = syn["pct_overhead_beta"]
     canopy_cfg = syn["tree_canopy_beta"]
-    pole_lo, pole_hi = syn["pole_age_years"]
-    trim_lo, trim_hi = syn["years_since_trim"]
     voltage_choices = np.asarray(syn["voltage_kv_choices"], dtype=float)
     voltage_probs = np.asarray(syn["voltage_kv_probs"], dtype=float)
     return pd.DataFrame(
@@ -188,8 +199,6 @@ def draw_attributes(
             "tree_canopy_pct": rng.beta(
                 _by_class(rural, canopy_cfg, "a"), _by_class(rural, canopy_cfg, "b")
             ),
-            "pole_age_yrs": rng.uniform(pole_lo, pole_hi, size=n),
-            "years_since_trim": rng.uniform(trim_lo, trim_hi, size=n),
             "voltage_kv": rng.choice(voltage_choices, size=n, p=voltage_probs),
             "has_ami": (rng.random(n) < syn["ami_coverage"]).astype(np.int64),
         }
@@ -210,27 +219,6 @@ def split_customers(
     return (extra + 1).astype(np.int64)
 
 
-def hidden_health(
-    rng: np.random.Generator,
-    pole_age: np.ndarray,
-    years_since_trim: np.ndarray,
-    syn: Mapping[str, Any],
-) -> np.ndarray:
-    """Hidden health score (lower is worse): noise plus pole-age and trimming effects.
-
-    Models must never use this value; it is written only to ``circuits_hidden.parquet``.
-    """
-    health_cfg = syn["health"]
-    pole_lo, pole_hi = syn["pole_age_years"]
-    midpoint = (pole_lo + pole_hi) / 2
-    noise = rng.normal(0.0, health_cfg["sd"], size=np.size(pole_age))
-    return (
-        noise
-        + health_cfg["pole_age_coef"] * (np.asarray(pole_age, dtype=float) - midpoint)
-        + health_cfg["trim_coef"] * np.asarray(years_since_trim, dtype=float)
-    )
-
-
 def build_county(
     rng: np.random.Generator,
     fips: str,
@@ -239,8 +227,8 @@ def build_county(
     county_tracts: pd.DataFrame,
     all_tracts: pd.DataFrame,
     syn: Mapping[str, Any],
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Circuits for one DTE county: (public circuit table, hidden health table)."""
+) -> pd.DataFrame:
+    """Synthetic circuits of one DTE county (public circuit table)."""
     n = circuits_for_county(total_customers, syn["customers_per_circuit"])
     loc = sample_locations(
         rng,
@@ -263,12 +251,10 @@ def build_county(
             "lat": loc["lat"].to_numpy(dtype=float),
             "lon": loc["lon"].to_numpy(dtype=float),
             "rural": rural.astype(np.int64),
+            "tract_geoid": loc["tract_geoid"].astype("str").to_numpy(),
         }
     )
-    circuits = pd.concat([circuits, attrs], axis=1)
-    health = hidden_health(rng, attrs["pole_age_yrs"], attrs["years_since_trim"], syn)
-    hidden = pd.DataFrame({"circuit_id": ids, "health": health})
-    return circuits, hidden
+    return pd.concat([circuits, attrs], axis=1)
 
 
 def with_ami_coverage(circuits: pd.DataFrame, coverage: float, seed: int) -> pd.DataFrame:
@@ -300,14 +286,50 @@ def _summary(circuits: pd.DataFrame) -> dict[str, Any]:
     return {
         "circuits": len(circuits),
         "per_county": {fips: int(count) for fips, count in sorted(counts.items())},
+        "real_canopy": int((circuits["canopy_source"] != "synthetic").sum()),
     }
 
 
+def real_canopy(
+    cfg: Config, circuits: pd.DataFrame, sampler: Any = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """REAL NLCD canopy (0-1) at each circuit point and a source label per circuit.
+
+    Uses canopy year ``circuits.canopy_year`` (before the first simulated day, so it is known for
+    every forecast day). Circuits whose sample has no valid pixel keep their synthetic draw; with
+    no canopy index on disk every circuit keeps it. Labels: "NLCD <year>" or "synthetic".
+    """
+    fallback = circuits["tree_canopy_pct"].to_numpy(dtype=float)
+    synthetic = np.full(len(circuits), "synthetic", dtype=object)
+    if not (cfg.processed / "canopy_tiles.parquet").is_file():
+        logger.info("no canopy_tiles.parquet; tree canopy stays synthetic")
+        return fallback, synthetic
+    if sampler is None:
+        from outage.ingest.canopy import sample_canopy as sampler
+    year = int(cfg.syn("circuits.canopy_year"))
+    pct = np.asarray(
+        sampler(
+            cfg,
+            circuits["lat"].to_numpy(dtype=float),
+            circuits["lon"].to_numpy(dtype=float),
+            year,
+        ),
+        dtype=float,
+    )
+    ok = np.isfinite(pct)
+    canopy = np.where(ok, np.clip(pct / 100.0, 0.0, 1.0), fallback)
+    labels = np.where(ok, f"NLCD {year}", "synthetic").astype(object)
+    logger.info("REAL NLCD %d canopy for %d of %d circuits", year, int(ok.sum()), len(circuits))
+    return canopy, labels
+
+
 def run(cfg: Config) -> dict[str, Any]:
-    """Write ``circuits.parquet`` and ``circuits_hidden.parquet``; skipped if both already exist."""
+    """Write ``circuits.parquet``; skipped while it is newer than the canopy index (if any)."""
     out_path = cfg.processed / "circuits.parquet"
-    hidden_path = cfg.processed / "circuits_hidden.parquet"
-    if out_path.is_file() and hidden_path.is_file():
+    canopy_index = cfg.processed / "canopy_tiles.parquet"
+    if out_path.is_file() and (
+        not canopy_index.is_file() or out_path.stat().st_mtime >= canopy_index.stat().st_mtime
+    ):
         logger.info("synthetic circuits already exist at %s; skipping", out_path)
         return _summary(pd.read_parquet(out_path))
 
@@ -320,20 +342,18 @@ def run(cfg: Config) -> dict[str, Any]:
     rng = np.random.default_rng(cfg.syn("seed"))
 
     totals = dte_customer_totals(dte, tables["county_customers"])
-    circuit_frames: list[pd.DataFrame] = []
-    hidden_frames: list[pd.DataFrame] = []
+    frames: list[pd.DataFrame] = []
     for fips, total in totals.items():
         county_tracts = tracts[tracts["county_fips"] == fips]
         if county_tracts.empty:
             raise ValueError(f"no census tracts for DTE county {fips}")
         name = names.get(fips, str(dte[fips]["name"]))
-        circ, hid = build_county(rng, fips, name, total, county_tracts, tracts, syn)
-        circuit_frames.append(circ)
-        hidden_frames.append(hid)
+        frames.append(build_county(rng, fips, name, total, county_tracts, tracts, syn))
 
-    circuits = pd.concat(circuit_frames, ignore_index=True)
-    hidden = pd.concat(hidden_frames, ignore_index=True)
-    write_table(hidden, hidden_path, "circuits_hidden")
+    circuits = pd.concat(frames, ignore_index=True)
+    canopy, source = real_canopy(cfg, circuits)
+    circuits["tree_canopy_pct"] = canopy
+    circuits["canopy_source"] = pd.Series(source, dtype="str")
     write_table(circuits, out_path, "circuits")
     summary = _summary(circuits)
     logger.info(

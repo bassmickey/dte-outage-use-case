@@ -1,4 +1,4 @@
-"""Home section: what the app predicts and how much of it is real. Logic in outage.ui.views."""
+"""Tomorrow section (home): what is coming, where, how much work. Logic in outage.ui.views."""
 
 from outage.ui.views import home
 

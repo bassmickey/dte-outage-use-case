@@ -82,13 +82,26 @@ WEATHER_COLS = ("obs_gust_max_mph", "obs_gust40_hrs", "obs_precip_in", "obs_fzra
 # name -> (file, CLI step that makes it, contract or None)
 _INPUTS: dict[str, tuple[str, str, str | None]] = {
     "circuits": ("circuits.parquet", "synth", "circuits"),
-    "circuits_hidden": ("circuits_hidden.parquet", "synth", "circuits_hidden"),
+    "condition_hidden": ("condition_hidden.parquet", "synth", "condition_hidden"),
     "county_day": ("county_day.parquet", "build-targets", "county_day"),
     "events": ("events.parquet", "build-targets", "events"),
     "county_features": ("county_features.parquet", "train-county", None),
     "obs_county_hourly": ("obs_county_hourly.parquet", "train-county", None),
 }
-_OUTPUTS = ("singles.parquet", "ami_daily.parquet", "incipient_hidden.parquet")
+_OUTPUTS = (
+    "singles.parquet",
+    "ami_daily.parquet",
+    "incipient_hidden.parquet",
+    "expected_rate_hidden.parquet",
+)
+# Day-ahead forecast columns standing in for the observed weather terms of the generator, used
+# only for the evaluation-only "generator ceiling" (expected_rate_hidden.rate_dayahead).
+FORECAST_COLS = {
+    "obs_gust_max_mph": "fc1_gust_max_mph",
+    "obs_gust40_hrs": "fc1_gust40_hrs",
+    "obs_precip_in": "fc1_precip_in",
+    "obs_fzra_hrs": "fc1_ice_in",
+}
 CALIBRATION_FILE = "synthetic_calibration.json"
 
 
@@ -99,7 +112,7 @@ class Design:
     year_idx: np.ndarray  # (n_days,) index into ``years``
     county_idx: np.ndarray  # (n_circuits,) index into ``counties``
     other: np.ndarray  # (n_days, n_circuits) log-rate terms except offset, incipient and noise
-    p_start: np.ndarray  # (n_circuits,) daily episode start probability
+    p_start: np.ndarray  # (n_days, n_circuits) or (n_circuits,) daily episode start probability
     b_incip: float
     noise_sd: float
     duration_days: tuple[int, int]
@@ -153,6 +166,7 @@ class Prepared:
     gust40_hrs: np.ndarray  # (n_days, n_counties)
     filled_share: float
     inputs: dict[str, pd.DataFrame]
+    other_dayahead: np.ndarray | None = None  # ``other`` with day-ahead forecast weather
 
 
 # --------------------------------------------------------------------------------------------
@@ -183,7 +197,11 @@ def _day_ns(values: Any) -> pd.Series:
 
 
 def fill_weather(
-    features: pd.DataFrame, counties: list[str], days: pd.DatetimeIndex
+    features: pd.DataFrame,
+    counties: list[str],
+    days: pd.DatetimeIndex,
+    columns: tuple[str, ...] = WEATHER_COLS,
+    median_cols: tuple[str, ...] = ("obs_gust_max_mph", "obs_precip_in"),
 ) -> tuple[dict[str, np.ndarray], float]:
     """Align observed weather to ``days x counties`` and fill gaps.
 
@@ -192,32 +210,121 @@ def fill_weather(
     data in that month); gust-hour, freezing-rain and leaf-on gaps become 0. ``filled_share`` is
     the share of county-days with at least one missing weather value.
     """
-    missing_cols = [c for c in ("county_fips", "date", *WEATHER_COLS) if c not in features.columns]
+    missing_cols = [c for c in ("county_fips", "date", *columns) if c not in features.columns]
     if missing_cols:
         raise ValueError(f"county_features.parquet lacks columns {missing_cols}")
-    frame = features[["county_fips", "date", *WEATHER_COLS]].copy()
+    frame = features[["county_fips", "date", *columns]].copy()
     frame["date"] = _day_ns(frame["date"])
     frame = frame.drop_duplicates(["county_fips", "date"], keep="last")
     index = pd.MultiIndex.from_product([counties, days], names=["county_fips", "date"])
     grid = frame.set_index(["county_fips", "date"]).reindex(index)
-    filled_share = float(grid[list(WEATHER_COLS)].isna().any(axis=1).mean())
+    filled_share = float(grid[list(columns)].isna().any(axis=1).mean())
 
     county_key = grid.index.get_level_values("county_fips")
     month_key = grid.index.get_level_values("date").month
-    for col in ("obs_gust_max_mph", "obs_precip_in"):
+    for col in median_cols:
         by_month = grid[col].groupby([county_key, month_key]).transform("median")
         by_county = grid[col].groupby(county_key).transform("median")
         grid[col] = grid[col].fillna(by_month).fillna(by_county).fillna(0.0)
-    for col in ("obs_gust40_hrs", "obs_fzra_hrs", "leaf_on"):
-        grid[col] = grid[col].fillna(0.0)
+    for col in columns:
+        if col not in median_cols:
+            grid[col] = grid[col].fillna(0.0)
     n_k, n_d = len(counties), len(days)
-    arrays = {col: grid[col].to_numpy(dtype=float).reshape(n_k, n_d).T for col in WEATHER_COLS}
+    arrays = {col: grid[col].to_numpy(dtype=float).reshape(n_k, n_d).T for col in columns}
     return arrays, filled_share
 
 
-def _zscore(x: np.ndarray) -> np.ndarray:
-    sd = float(x.std())
-    return (x - float(x.mean())) / (sd if sd > 0 else 1.0)
+def _zscore(x: np.ndarray, like: np.ndarray | None = None) -> np.ndarray:
+    """Standardise ``x`` with the mean and SD of ``like`` (default: of ``x`` itself)."""
+    ref = x if like is None else like
+    sd = float(ref.std())
+    return (x - float(ref.mean())) / (sd if sd > 0 else 1.0)
+
+
+def condition_grids(
+    hidden: pd.DataFrame, circuit_ids: np.ndarray, days: pd.DatetimeIndex
+) -> dict[str, np.ndarray]:
+    """``condition_hidden`` rows as ``(n_days, n_circuits)`` arrays in the given order."""
+    frame = hidden.copy()
+    frame["date"] = _day_ns(frame["date"])
+    day_pos = days.get_indexer(pd.DatetimeIndex(frame["date"]))
+    circuit_pos = pd.Index(circuit_ids).get_indexer(frame["circuit_id"])
+    keep = (day_pos >= 0) & (circuit_pos >= 0)
+    if int(keep.sum()) != len(days) * len(circuit_ids):
+        raise ValueError(
+            "condition_hidden.parquet does not cover every circuit-day; "
+            "rerun `python -m outage synth`"
+        )
+    grids = {}
+    for col in ("veg_encroach", "equip_log_hazard", "health", "health_static"):
+        grid = np.empty((len(days), len(circuit_ids)), dtype=float)
+        grid[day_pos[keep], circuit_pos[keep]] = frame[col].to_numpy(dtype=float)[keep]
+        grids[col] = grid
+    return grids
+
+
+def weather_terms(
+    syn: dict[str, Any],
+    weather: dict[str, np.ndarray],
+    reference: dict[str, np.ndarray] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """County weather log-rate term and standardised gust, both ``(n_days, n_counties)``.
+
+    ``weather`` maps the observed column names to arrays; ``reference`` (default ``weather``) gives
+    the mean and SD used to standardise, so forecast weather is scored on the observed scale.
+    """
+    ref = weather if reference is None else reference
+    z_gust = _zscore(weather["obs_gust_max_mph"], ref["obs_gust_max_mph"])
+    term = (
+        float(syn["b_gust"]) * z_gust
+        + float(syn["b_gust_hrs"]) * _zscore(weather["obs_gust40_hrs"], ref["obs_gust40_hrs"])
+        + float(syn["b_rain"]) * _zscore(weather["obs_precip_in"], ref["obs_precip_in"])
+        + float(syn["b_ice"]) * (weather["obs_fzra_hrs"] > 0)
+    )
+    return term, z_gust
+
+
+def circuit_terms(
+    syn: dict[str, Any],
+    county_term: np.ndarray,
+    z_gust: np.ndarray,
+    leaf_on: np.ndarray,
+    county_idx: np.ndarray,
+    circuits: pd.DataFrame,
+    grids: dict[str, np.ndarray],
+) -> np.ndarray:
+    """``(n_days, n_circuits)`` log-rate terms except offset, incipient and noise.
+
+    Weather and season come from the circuit's county; condition terms from the hidden grids:
+    ``b_veg*E + b_veg_wind*E*leaf_on*z(gust) + b_equip*log(H/H_ref) + b_health*health_static``.
+    """
+    exposure = np.maximum(circuits["length_mi"] * circuits["pct_overhead"], 1e-6)
+    canopy = circuits["tree_canopy_pct"].to_numpy(dtype=float)
+    leaf = leaf_on[:, county_idx]
+    veg = grids["veg_encroach"]
+    return (
+        county_term[:, county_idx]
+        + float(syn["b_leaf"]) * leaf * canopy[None, :]
+        + float(syn["b_exp"]) * np.log(exposure.to_numpy())[None, :]
+        + float(syn["b_health"]) * grids["health_static"]
+        + float(syn["b_veg"]) * veg
+        + float(syn["b_veg_wind"]) * veg * leaf * z_gust[:, county_idx]
+        + float(syn["b_equip"]) * grids["equip_log_hazard"]
+    )
+
+
+def forecast_weather(
+    features: pd.DataFrame, counties: list[str], days: pd.DatetimeIndex
+) -> dict[str, np.ndarray] | None:
+    """Day-ahead (fc1) weather under the observed column names, or None if not in the table."""
+    if any(col not in features.columns for col in FORECAST_COLS.values()):
+        logger.warning("county_features has no fc1 weather; the day-ahead ceiling is skipped")
+        return None
+    fc_cols = tuple(FORECAST_COLS.values())
+    arrays, _ = fill_weather(
+        features, counties, days, fc_cols, ("fc1_gust_max_mph", "fc1_precip_in")
+    )
+    return {obs: arrays[fc] for obs, fc in FORECAST_COLS.items()}
 
 
 def county_year_targets(
@@ -237,10 +344,7 @@ def prepare(cfg: Config) -> Prepared:
     syn = cfg.syn("singles")
     ami_cfg = cfg.syn("ami")
 
-    circuits = inputs["circuits"].merge(inputs["circuits_hidden"], on="circuit_id", how="left")
-    if circuits["health"].isna().any():
-        raise ValueError("circuits_hidden.parquet has no health score for some circuits")
-    circuits = circuits.sort_values("circuit_id").reset_index(drop=True)
+    circuits = inputs["circuits"].sort_values("circuit_id").reset_index(drop=True)
     counties = sorted(circuits["county_fips"].unique().tolist())
     days = pd.date_range(str(cfg.syn("start_date")), str(cfg.syn("end_date")), freq="D").as_unit(
         "ns"
@@ -251,30 +355,26 @@ def prepare(cfg: Config) -> Prepared:
     weather, filled_share = fill_weather(inputs["county_features"], counties, days)
     if filled_share > 0:
         logger.info("synthetic weather: filled %.2f%% of county-days", 100 * filled_share)
-    county_term = (
-        float(syn["b_gust"]) * _zscore(weather["obs_gust_max_mph"])
-        + float(syn["b_gust_hrs"]) * _zscore(weather["obs_gust40_hrs"])
-        + float(syn["b_rain"]) * _zscore(weather["obs_precip_in"])
-        + float(syn["b_ice"]) * (weather["obs_fzra_hrs"] > 0)
-    )
-    leaf_term = float(syn["b_leaf"]) * weather["leaf_on"]
-
     county_idx = circuits["county_fips"].map({c: i for i, c in enumerate(counties)}).to_numpy()
-    exposure = np.maximum(circuits["length_mi"] * circuits["pct_overhead"], 1e-6)
-    static = float(syn["b_exp"]) * np.log(exposure.to_numpy()) + float(syn["b_health"]) * circuits[
-        "health"
-    ].to_numpy(dtype=float)
-    canopy = circuits["tree_canopy_pct"].to_numpy(dtype=float)
-    other = (
-        county_term[:, county_idx] + leaf_term[:, county_idx] * canopy[None, :] + static[None, :]
+    grids = condition_grids(
+        inputs["condition_hidden"], circuits["circuit_id"].to_numpy(dtype=object), days
     )
+    county_term, z_gust = weather_terms(syn, weather)
+    other = circuit_terms(syn, county_term, z_gust, weather["leaf_on"], county_idx, circuits, grids)
+    forecast = forecast_weather(inputs["county_features"], counties, days)
+    other_dayahead = None
+    if forecast is not None:
+        fc_term, fc_gust = weather_terms(syn, forecast, reference=weather)
+        other_dayahead = circuit_terms(
+            syn, fc_term, fc_gust, weather["leaf_on"], county_idx, circuits, grids
+        )
 
     incipient_cfg = ami_cfg["incipient"]
     design = Design(
         year_idx=(days.year.to_numpy() - years[0]).astype(np.int64),
         county_idx=county_idx.astype(np.int64),
         other=other,
-        p_start=ami.incipient_start_prob(circuits["health"].to_numpy(dtype=float), incipient_cfg),
+        p_start=ami.incipient_start_prob(grids["health"], incipient_cfg),
         b_incip=float(syn["b_incip"]),
         noise_sd=float(syn["noise_sd"]),
         duration_days=(
@@ -298,6 +398,7 @@ def prepare(cfg: Config) -> Prepared:
         gust40_hrs=weather["obs_gust40_hrs"],
         filled_share=filled_share,
         inputs=inputs,
+        other_dayahead=other_dayahead,
     )
 
 
@@ -333,7 +434,7 @@ def simulate(design: Design, offsets: np.ndarray, rng: np.random.Generator) -> S
             start_rng,
             remaining,
             detectable,
-            design.p_start,
+            design.p_start[d] if design.p_start.ndim == 2 else design.p_start,
             design.duration_days,
             design.detectable_fraction,
         )
@@ -674,6 +775,47 @@ def build_singles(
 
 
 # --------------------------------------------------------------------------------------------
+# generator ceiling (evaluation only)
+# --------------------------------------------------------------------------------------------
+
+
+def expected_rate(design: Design, offsets: np.ndarray, other: np.ndarray, sim: SimResult):
+    """Expected singles per circuit-day given every hidden term but the realised noise.
+
+    ``exp(offset + other + b_incip*w(episode_day)) * E[exp(noise)]``, capped like the simulation.
+    """
+    log_rate = (
+        offsets[design.year_idx[:, None], design.county_idx[None, :]]
+        + other
+        + design.b_incip * incipient_weight(sim.episode_day, design.incip_ramp_days)
+    )
+    return np.exp(np.minimum(log_rate, design.max_log_rate)) * noise_factor(design.noise_sd)
+
+
+def expected_rate_table(prep: Prepared, cal: Calibration, years: list[int]) -> pd.DataFrame:
+    """HIDDEN ``expected_rate_hidden`` rows for ``years``: the generator ceiling inputs.
+
+    ``rate_observed`` uses the observed weather the singles were drawn with; ``rate_dayahead``
+    swaps in the day-ahead (fc1) forecast for the weather terms (NaN-free; equal to the observed
+    rate when the forecast columns are absent). Both include the true condition and incipient
+    state, so they bound what any day-ahead model could reach. Never a model feature.
+    """
+    rows = np.flatnonzero(np.isin(prep.days.year, years))
+    observed = expected_rate(prep.design, cal.offsets, prep.design.other, cal.sim)[rows]
+    dayahead_other = prep.design.other if prep.other_dayahead is None else prep.other_dayahead
+    dayahead = expected_rate(prep.design, cal.offsets, dayahead_other, cal.sim)[rows]
+    ids = prep.circuits["circuit_id"].to_numpy(dtype=object)
+    return pd.DataFrame(
+        {
+            "circuit_id": pd.Series(np.repeat(ids, rows.size)).astype("str"),
+            "date": pd.DatetimeIndex(np.tile(prep.days[rows].to_numpy(), ids.size)),
+            "rate_observed": np.ascontiguousarray(observed.T).ravel().astype(np.float32),
+            "rate_dayahead": np.ascontiguousarray(dayahead.T).ravel().astype(np.float32),
+        }
+    )
+
+
+# --------------------------------------------------------------------------------------------
 # driver
 # --------------------------------------------------------------------------------------------
 
@@ -756,6 +898,12 @@ def run(cfg: Config) -> dict[str, Any]:
         }
     )
 
+    test_years = [int(y) for y in cfg.get("years.test")]
+    write_table(
+        expected_rate_table(prep, cal, test_years),
+        cfg.processed / "expected_rate_hidden.parquet",
+        "expected_rate_hidden",
+    )
     write_table(hidden, cfg.processed / "incipient_hidden.parquet", "incipient_hidden")
     write_table(ami_daily, cfg.processed / "ami_daily.parquet", "ami_daily")
     write_table(singles, cfg.processed / "singles.parquet", "singles")

@@ -9,7 +9,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from outage.features.circuit_features import CONDITION_FEATURES
 from outage.models.explain import (
+    FEATURE_PHRASES,
     driver_frame,
     drivers_text,
     mean_abs_shap,
@@ -131,7 +133,17 @@ def test_mean_abs_shap_sorts_largest_first():
         ("fzra_hrs", 2.4, "2 h of freezing rain"),
         ("tree_canopy_pct", 0.35, "35% tree canopy"),
         ("years_since_trim", 2.34, "2.3 years since trim"),
-        ("pole_age_yrs", 45.2, "45-year-old poles"),
+        ("trim_overdue_yrs", 1.84, "trim 1.8 yrs overdue"),
+        ("veg_encroach_est", 0.724, "vegetation regrowth 0.72 (1 = contact)"),
+        ("veg_wind_exposure", 31.2, "regrowth x gusts 31"),
+        ("pole_age_mean", 52.4, "poles avg 52 yrs"),
+        ("pole_age_p90", 71.0, "oldest 10% of poles over 71 yrs"),
+        ("share_poles_over_60", 0.31, "31% of poles over 60 yrs"),
+        ("transformer_age_mean", 24.6, "transformers avg 25 yrs"),
+        ("porcelain_cutout_share", 0.38, "38% porcelain cutouts"),
+        ("sic_arrester_share", 0.12, "12% older SiC arresters"),
+        ("covered_conductor_share", 0.05, "5% covered conductor"),
+        ("replacements_365d", 3, "3 equipment replacements in the past year"),
         ("length_mi", 12.34, "12.3 mi of line"),
         ("pct_overhead", 0.6, "60% overhead"),
         ("outage_days_365d", 4, "4 outage days in the past year"),
@@ -310,6 +322,25 @@ def test_circuit_and_ami_features_have_plain_phrases(feature, value, expected) -
     assert text == expected
 
 
+def test_phrase_trim_overdue_is_none_when_not_overdue() -> None:
+    # Arrange
+    values = [0.0, -0.5]
+    # Act
+    texts = [phrase("trim_overdue_yrs", v) for v in values]
+    # Assert
+    assert texts == [None, None]
+
+
+def test_phrase_table_covers_every_condition_feature_and_drops_removed_one() -> None:
+    # Arrange
+    names = CONDITION_FEATURES
+    # Act
+    missing = [name for name in names if name not in FEATURE_PHRASES]
+    # Assert
+    assert missing == []
+    assert "pole_age_yrs" not in FEATURE_PHRASES
+
+
 def test_rephrase_turns_stored_fallbacks_into_phrases() -> None:
     # Arrange
     stored = [
@@ -319,6 +350,8 @@ def test_rephrase_turns_stored_fallbacks_into_phrases() -> None:
         "52 mph gusts forecast",
         "unknown_x = 4",
         "fc1_ice_in = n/a",
+        "trim_overdue_yrs = 2.46",
+        "trim_overdue_yrs = 0",
     ]
     # Act
     out = [rephrase(text) for text in stored]
@@ -330,6 +363,8 @@ def test_rephrase_turns_stored_fallbacks_into_phrases() -> None:
         "52 mph gusts forecast",
         "unknown_x = 4",
         "fc1_ice_in = n/a",
+        "trim 2.5 yrs overdue",
+        "",
     ]
 
 

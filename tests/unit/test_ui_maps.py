@@ -493,6 +493,67 @@ def _storm_reports() -> pd.DataFrame:
     )
 
 
+def test_circuit_score_map_colours_by_the_named_column_with_its_label() -> None:
+    # Arrange
+    circuits = _circuits().assign(veg_score=[0.25, 0.75])
+
+    # Act
+    fig = maps.circuit_score_map(
+        circuits,
+        value_col="veg_score",
+        label="Vegetation risk",
+        hover_data={"lat": False, "lon": False, "veg_score": ":.2f"},
+        tick_format=".1f",
+    )
+
+    # Assert
+    assert fig.data[0].type == "scattermap"
+    assert list(fig.data[0].marker.color) == [0.25, 0.75]
+    assert fig.layout.coloraxis.colorbar.title.text == "Vegetation risk"
+    assert fig.layout.coloraxis.colorbar.tickformat == ".1f"
+    assert fig.layout.coloraxis.cmin == 0.0
+    assert fig.layout.coloraxis.cmax == 1.0
+
+
+def test_circuit_score_map_hover_shows_only_the_named_columns() -> None:
+    # Arrange
+    circuits = _circuits().assign(veg_score=[0.25, 0.75])
+
+    # Act
+    fig = maps.circuit_score_map(
+        circuits,
+        value_col="veg_score",
+        label="Vegetation risk",
+        hover_data={"lat": False, "lon": False, "veg_score": ":.2f", "n_customers": ":,"},
+        labels={"n_customers": "Customers"},
+    )
+
+    # Assert
+    hovertemplate = fig.data[0].hovertemplate
+    assert "Vegetation risk=" in hovertemplate
+    assert "Customers=" in hovertemplate
+    assert "lat=" not in hovertemplate
+
+
+def test_circuit_score_map_white_bg_outlines_the_counties_it_is_given() -> None:
+    # Arrange
+    circuits = _circuits().assign(veg_score=[0.25, 0.75])
+
+    # Act
+    fig = maps.circuit_score_map(
+        circuits,
+        value_col="veg_score",
+        label="Vegetation risk",
+        hover_data={"veg_score": ":.2f"},
+        map_style="white-bg",
+        geojson=_geojson(),
+    )
+
+    # Assert
+    assert fig.layout.map.style == "white-bg"
+    assert len(fig.layout.map.layers) == 1
+
+
 def test_add_storm_reports_adds_named_scattermap_trace() -> None:
     # Arrange
     fig = maps.actual_outage_map(_hourly(HOURS), _geojson())

@@ -183,14 +183,10 @@ def circuit_risk_map(
     size_max: int = 18,
 ) -> go.Figure:
     """Circuit points sized by customers and coloured by synthetic risk (0-1)."""
-    fig = px.scatter_map(
+    return circuit_score_map(
         circuits,
-        lat="lat",
-        lon="lon",
-        color="risk",
-        size="n_customers",
-        size_max=size_max,
-        hover_name="circuit_id",
+        value_col="risk",
+        label="Risk",
         hover_data={
             "lat": False,
             "lon": False,
@@ -198,14 +194,48 @@ def circuit_risk_map(
             "n_customers": ":,",
             "driver_1": True,
         },
-        labels={"risk": "Risk", "n_customers": "Customers", "driver_1": "Main driver"},
+        labels={"n_customers": "Customers", "driver_1": "Main driver"},
+        map_style=map_style,
+        geojson=geojson,
+        size_max=size_max,
+    )
+
+
+def circuit_score_map(
+    circuits: pd.DataFrame,
+    *,
+    value_col: str,
+    label: str,
+    hover_data: dict[str, Any],
+    labels: dict[str, str] | None = None,
+    tick_format: str = ".0%",
+    map_style: str = DEFAULT_STYLE,
+    geojson: dict | None = None,
+    size_max: int = 18,
+) -> go.Figure:
+    """Circuit points sized by customers and coloured by a 0-1 score in ``value_col``.
+
+    ``hover_data`` names the columns shown on hover, each with a plotly format (``True`` shows the
+    raw value, ``False`` hides it). Every column named there must be in ``circuits``. Rows with a
+    missing ``value_col`` are not drawn, so the caller drops them first.
+    """
+    fig = px.scatter_map(
+        circuits,
+        lat="lat",
+        lon="lon",
+        color=value_col,
+        size="n_customers",
+        size_max=size_max,
+        hover_name="circuit_id",
+        hover_data=hover_data,
+        labels={value_col: label, **(labels or {})},
         color_continuous_scale=RISK_SCALE,
         range_color=(0.0, 1.0),
         center=DTE_CENTER,
         zoom=DTE_ZOOM,
         map_style=map_style,
     )
-    fig.update_coloraxes(colorbar_title_text="Risk", colorbar_tickformat=".0%")
+    fig.update_coloraxes(colorbar_title_text=label, colorbar_tickformat=tick_format)
     _style_common(fig, map_style=map_style, geojson=geojson)
     return fig
 

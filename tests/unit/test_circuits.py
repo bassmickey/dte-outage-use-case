@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -60,7 +62,7 @@ def _seed(cfg: Config, *, drop_tracts_for: str | None = None) -> None:
 
 
 def _outputs(cfg: Config) -> tuple:
-    return cfg.processed / "circuits.parquet", cfg.processed / "circuits_hidden.parquet"
+    return (cfg.processed / "circuits.parquet",)
 
 
 def _clear_outputs(cfg: Config) -> None:
@@ -100,7 +102,7 @@ def test_run_makes_circuits_from_customers_times_share(cfg):
     # Act
     result = mod.run(cfg)
     # Assert
-    assert result == {"circuits": 27, "per_county": EXPECTED_CIRCUITS}
+    assert result == {"circuits": 27, "per_county": EXPECTED_CIRCUITS, "real_canopy": 0}
 
 
 def test_customer_totals_preserved_per_county(cfg):
@@ -125,8 +127,8 @@ def test_attributes_in_valid_ranges(cfg):
     assert circuits["length_mi"].gt(0).all()
     assert circuits["pct_overhead"].between(0.0, 1.0).all()
     assert circuits["tree_canopy_pct"].between(0.0, 1.0).all()
-    assert circuits["pole_age_yrs"].between(5, 70).all()
-    assert circuits["years_since_trim"].between(0, 6).all()
+    assert circuits["canopy_source"].eq("synthetic").all()  # no canopy tiles in this world
+    assert circuits["tract_geoid"].str.startswith(tuple(TINY)).all()
     assert set(circuits["voltage_kv"]) <= {4.8, 13.2}
     assert circuits["has_ami"].eq(1).all()  # ami_coverage is 1.0 in synthetic.yaml
     assert set(circuits["rural"]) <= {0, 1}
@@ -176,8 +178,12 @@ def test_local_density_counts_tracts_within_3km_only():
 def test_sample_locations_marks_isolated_tract_rural_and_dense_tract_urban():
     # Arrange
     rng = np.random.default_rng(3)
-    tract = pd.DataFrame({"population": [1000.0], "lat": [42.0], "lon": [-83.0]})
-    neighbour = pd.DataFrame({"population": [4000.0], "lat": [42.01], "lon": [-83.0]})
+    tract = pd.DataFrame(
+        {"tract_geoid": ["26163000100"], "population": [1000.0], "lat": [42.0], "lon": [-83.0]}
+    )
+    neighbour = pd.DataFrame(
+        {"tract_geoid": ["26163000200"], "population": [4000.0], "lat": [42.01], "lon": [-83.0]}
+    )
     dense_all = pd.concat([tract, neighbour], ignore_index=True)
     # Act
     isolated = mod.sample_locations(rng, tract, tract, 50, (0.5, 3.0), 300.0)
@@ -186,6 +192,7 @@ def test_sample_locations_marks_isolated_tract_rural_and_dense_tract_urban():
     assert isolated["rural"].eq(1).all()
     assert dense["rural"].eq(0).all()
     assert (isolated["lat"] - 42.0).abs().max() < 0.05
+    assert isolated["tract_geoid"].eq("26163000100").all()
 
 
 @pytest.mark.parametrize(("total", "n"), [(100, 7), (1, 1), (50000, 20)])
@@ -209,30 +216,59 @@ def test_split_customers_with_no_circuits_is_empty():
     assert got.size == 0
 
 
-def test_hidden_health_worse_for_old_untrimmed_poles(cfg):
+def _canopy_index(cfg: Config) -> None:
+    pd.DataFrame({"year": [2018]}).to_parquet(cfg.processed / "canopy_tiles.parquet", index=False)
+
+
+def test_real_canopy_replaces_the_draw_where_nlcd_has_a_value(cfg):
     # Arrange
-    syn = cfg.syn("circuits")
-    rng = np.random.default_rng(5)
+    _canopy_index(cfg)
+    circuits = pd.DataFrame(
+        {"lat": [42.3, 42.4, 42.5], "lon": [-83.1] * 3, "tree_canopy_pct": [0.2, 0.2, 0.2]}
+    )
+    seen = {}
+
+    def sampler(cfg_, lat, lon, year):
+        seen["year"] = year
+        return np.array([55.0, np.nan, 130.0])
+
     # Act
-    old = mod.hidden_health(rng, np.full(2000, 70.0), np.full(2000, 6.0), syn)
-    new = mod.hidden_health(rng, np.full(2000, 5.0), np.full(2000, 0.0), syn)
+    canopy, labels = mod.real_canopy(cfg, circuits, sampler=sampler)
     # Assert
-    assert old.mean() < new.mean()
+    assert seen["year"] == cfg.syn("circuits.canopy_year")
+    assert canopy.tolist() == [0.55, 0.2, 1.0]
+    assert labels.tolist() == ["NLCD 2018", "synthetic", "NLCD 2018"]
 
 
-def test_health_is_only_in_hidden_file(cfg):
+def test_real_canopy_without_an_index_keeps_every_draw(cfg):
     # Arrange
+    circuits = pd.DataFrame({"lat": [42.3], "lon": [-83.1], "tree_canopy_pct": [0.4]})
+    # Act
+    canopy, labels = mod.real_canopy(cfg, circuits, sampler=lambda *a: np.array([90.0]))
+    # Assert
+    assert canopy.tolist() == [0.4]
+    assert labels.tolist() == ["synthetic"]
+
+
+def test_run_uses_the_canopy_sampler_and_reruns_when_the_index_is_newer(cfg, monkeypatch):
+    # Arrange
+    import outage.ingest.canopy as canopy_mod
+
     _seed(cfg)
-    # Act
     mod.run(cfg)
-    circuits_path, hidden_path = _outputs(cfg)
-    circuits = pd.read_parquet(circuits_path)
-    hidden = pd.read_parquet(hidden_path)
+    _canopy_index(cfg)
+    later = (cfg.processed / "circuits.parquet").stat().st_mtime + 10
+    os.utime(cfg.processed / "canopy_tiles.parquet", (later, later))
+    monkeypatch.setattr(
+        canopy_mod, "sample_canopy", lambda cfg_, lat, lon, year: np.full(len(lat), 40.0)
+    )
+    # Act
+    result = mod.run(cfg)
+    circuits = read_table(cfg.processed / "circuits.parquet", "circuits")
     # Assert
-    assert "health" not in circuits.columns
-    assert list(hidden.columns) == ["circuit_id", "health"]
-    assert set(hidden["circuit_id"]) == set(circuits["circuit_id"])
-    assert hidden["health"].notna().all()
+    assert result["real_canopy"] == 27
+    assert circuits["tree_canopy_pct"].eq(0.4).all()
+    assert circuits["canopy_source"].eq("NLCD 2018").all()
 
 
 def test_circuits_table_passes_contract_with_unique_ids(cfg):

@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import copy
+import os
+from typing import Any
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from outage.config import Config, ConfigError
+from outage.config import DEFAULT_SETTINGS, Config, ConfigError, load_config
 from outage.features import circuit_features as cf
+from outage.synthetic.condition import DAYS_PER_YEAR, encroachment_estimate
 
 pytestmark = pytest.mark.unit
 
@@ -16,6 +21,11 @@ END = pd.Timestamp("2021-03-01")  # 60 days
 DAYS = pd.date_range(START, END)
 COUNTY = "26163"
 OTHER_COUNTY = "26125"
+
+# Published program parameters; the burn-in is shortened so the regrowth recursion stays small.
+CONDITION: dict[str, Any] = copy.deepcopy(load_config(DEFAULT_SETTINGS).syn("condition"))
+CONDITION["burn_in_start"] = "2020-01-01"
+TARGET_YEARS = float(CONDITION["trim"]["target_cycle_years"])
 
 
 def make_circuits(has_ami: dict[str, int], county: str = COUNTY) -> pd.DataFrame:
@@ -30,8 +40,8 @@ def make_circuits(has_ami: dict[str, int], county: str = COUNTY) -> pd.DataFrame
                 "length_mi": 10.0 + i,
                 "pct_overhead": 0.5,
                 "tree_canopy_pct": 0.4,
-                "pole_age_yrs": 30 + i,
-                "years_since_trim": 2.0,
+                "canopy_source": "nlcd",
+                "tract_geoid": "26163500100",
                 "n_customers": 1000 + i,
                 "voltage_kv": 13.2,
                 "has_ami": flag,
@@ -39,6 +49,94 @@ def make_circuits(has_ami: dict[str, int], county: str = COUNTY) -> pd.DataFrame
             }
         )
     return pd.DataFrame(rows)
+
+
+def make_trims(rows: list[tuple[str, str, str]]) -> pd.DataFrame:
+    """Trims as (circuit_id, trim_date, kind); hot-spot trims carry no mileage."""
+    return pd.DataFrame(
+        {
+            "circuit_id": pd.Series([r[0] for r in rows], dtype="str"),
+            "trim_date": pd.to_datetime([r[1] for r in rows]).astype("datetime64[ns]"),
+            "kind": pd.Series([r[2] for r in rows], dtype="str"),
+            "miles": [1.0 if r[2] == "cycle" else 0.0 for r in rows],
+        }
+    )
+
+
+def make_equipment(spec: dict[str, list[tuple[str, str, str]]]) -> pd.DataFrame:
+    """Inventory from ``{circuit: [(asset_type, subtype, install_date), ...]}``.
+
+    Asset ids are ``<circuit>-<type>-<n>`` with ``n`` counting that type within the circuit.
+    """
+    rows = []
+    for cid, assets in spec.items():
+        seen: dict[str, int] = {}
+        for asset_type, subtype, install in assets:
+            n = seen.get(asset_type, 0)
+            seen[asset_type] = n + 1
+            rows.append((f"{cid}-{asset_type}-{n}", cid, asset_type, subtype, install))
+    return pd.DataFrame(
+        {
+            "asset_id": pd.Series([r[0] for r in rows], dtype="str"),
+            "circuit_id": pd.Series([r[1] for r in rows], dtype="str"),
+            "asset_type": pd.Series([r[2] for r in rows], dtype="str"),
+            "subtype": pd.Series([r[3] for r in rows], dtype="str"),
+            "install_date": pd.to_datetime([r[4] for r in rows]).astype("datetime64[ns]"),
+        }
+    )
+
+
+def make_events(
+    equipment: pd.DataFrame, rows: list[tuple[str, str, str]], circuit: str | None = None
+) -> pd.DataFrame:
+    """Replacement events as (event_date, asset_id, new_subtype); ``circuit`` overrides lookup."""
+    info = equipment.set_index("asset_id")
+    return pd.DataFrame(
+        {
+            "event_date": pd.to_datetime([r[0] for r in rows]).astype("datetime64[ns]"),
+            "circuit_id": pd.Series(
+                [circuit or info.loc[r[1], "circuit_id"] for r in rows], dtype="str"
+            ),
+            "asset_id": pd.Series([r[1] for r in rows], dtype="str"),
+            "asset_type": pd.Series(
+                [info.loc[r[1], "asset_type"] if r[1] in info.index else "pole" for r in rows],
+                dtype="str",
+            ),
+            "kind": pd.Series(["inspection"] * len(rows), dtype="str"),
+            "new_subtype": pd.Series([r[2] for r in rows], dtype="str"),
+        }
+    )
+
+
+C1_POLES = ["1951-01-01", "1971-01-01", "1981-01-01", "2001-01-01"]
+C2_POLES = ["1961-02-10", "2011-01-01"]
+ASSETS: dict[str, list[tuple[str, str, str]]] = {
+    "C1": [
+        *(("pole", "", d) for d in C1_POLES),
+        ("transformer", "", "2001-01-01"),
+        ("transformer", "", "2011-01-01"),
+        ("cutout", "porcelain", "1991-01-01"),
+        ("cutout", "polymer", "2005-01-01"),
+        ("arrester", "sic", "1985-01-01"),
+        ("arrester", "mov", "2005-01-01"),
+        *(("conductor", "bare", "1975-01-01") for _ in range(4)),
+        ("conductor", "covered", "2015-01-01"),
+    ],
+    "C2": [*(("pole", "", d) for d in C2_POLES)],
+    "C3": [("pole", "", "1991-01-01")],
+}
+TRIMS = [
+    ("C1", "2019-03-01", "cycle"),
+    ("C2", "2014-03-01", "cycle"),
+    ("C3", "2020-07-01", "cycle"),
+    ("C3", "2020-12-01", "hotspot"),
+]
+EVENT_ROWS = [("2020-09-15", "C1-pole-0", "")]  # the 1951 pole of C1 was replaced
+
+
+def default_condition() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    equipment = make_equipment(ASSETS)
+    return make_trims(TRIMS), equipment, make_events(equipment, EVENT_ROWS)
 
 
 def make_county(counties: list[str] = [COUNTY]) -> pd.DataFrame:  # noqa: B006
@@ -120,16 +218,50 @@ def make_ami(
     return pd.DataFrame(rows, columns=["circuit_id", "date", *cf.AMI_RAW])
 
 
+def build_day(
+    circuits: pd.DataFrame,
+    singles: pd.DataFrame,
+    ami: pd.DataFrame,
+    county: pd.DataFrame,
+    preds: pd.DataFrame,
+    start: pd.Timestamp = START,
+    end: pd.Timestamp = END,
+    condition: tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | None = None,
+    cfg_condition: dict[str, Any] | None = None,
+) -> pd.DataFrame:
+    """``build_circuit_day`` with the default condition records unless others are given."""
+    trims, equipment, events = condition or default_condition()
+    return cf.build_circuit_day(
+        circuits,
+        singles,
+        ami,
+        county,
+        preds,
+        start,
+        end,
+        trims,
+        equipment,
+        events,
+        cfg_condition or CONDITION,
+    )
+
+
 def build(
     events: list[tuple[str, int, int]] | None = None,
     ami: pd.DataFrame | None = None,
     has_ami: dict[str, int] | None = None,
+    condition: tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | None = None,
 ) -> pd.DataFrame:
     has_ami = has_ami or {"C1": 1, "C2": 1, "C3": 0}
     circuits = make_circuits(has_ami)
     ami = make_ami(["C1", "C2"]) if ami is None else ami
-    return cf.build_circuit_day(
-        circuits, make_singles(events or []), ami, make_county(), make_preds(), START, END
+    return build_day(
+        circuits,
+        make_singles(events or []),
+        ami,
+        make_county(),
+        make_preds(),
+        condition=condition,
     )
 
 
@@ -146,25 +278,52 @@ def test_registry_excludes_hidden_targets_ids_and_dates() -> None:
     # Arrange
     forbidden = set(cf.HIDDEN_COLUMNS) | set(cf.TARGET_COLUMNS) | set(cf.ID_COLUMNS)
     forbidden |= {"has_ami", "date", "health", "y_single"}
+    lists = (cf.M4_BASE_FEATURES, cf.M4_FEATURES, cf.M5_BASE_FEATURES, cf.M5_FEATURES)
     # Act
-    m4, m5 = set(cf.M4_FEATURES), set(cf.M5_FEATURES)
+    leaked = [sorted(forbidden & set(names)) for names in lists]
     # Assert
-    assert not forbidden & m4
-    assert not forbidden & m5
-    assert len(cf.M4_FEATURES) == len(m4)
-    assert len(cf.M5_FEATURES) == len(m5)
-    assert not any("storm" in name or "hidden" in name for name in m5)
+    assert leaked == [[], [], [], []]
+    assert all(len(names) == len(set(names)) for names in lists)
+    assert not any("storm" in name or "hidden" in name for name in cf.M5_FEATURES)
 
 
-def test_m5_adds_only_ami_features_to_m4() -> None:
+def test_hidden_columns_cover_generator_truth() -> None:
+    # Arrange
+    truth = {
+        "health",
+        "incipient_active",
+        "veg_encroach",
+        "equip_log_hazard",
+        "health_static",
+        "frailty",
+        "growth_factor",
+        "rate_observed",
+        "rate_dayahead",
+    }
+    # Act
+    present = truth & cf.HIDDEN_COLUMNS
+    # Assert
+    assert present == truth
+
+
+def test_feature_lists_nest_base_then_condition_then_ami() -> None:
     # Arrange / Act
-    extra = [name for name in cf.M5_FEATURES if name not in cf.M4_FEATURES]
+    ami_extra = [n for n in cf.M5_FEATURES if n not in cf.M4_FEATURES]
     # Assert
-    assert set(cf.M4_FEATURES) < set(cf.M5_FEATURES)
-    assert extra == cf.AMI_FEATURES
-    assert cf.M5_FEATURES[: len(cf.M4_FEATURES)] == cf.M4_FEATURES
-    assert {"singles_30d", "singles_365d", "m1_prob", "m2_customer_hours"} <= set(cf.M4_FEATURES)
+    assert [*cf.M4_BASE_FEATURES, *cf.CONDITION_FEATURES] == cf.M4_FEATURES
+    assert [*cf.M4_BASE_FEATURES, *cf.AMI_FEATURES] == cf.M5_BASE_FEATURES
+    assert [*cf.M4_FEATURES, *cf.AMI_FEATURES] == cf.M5_FEATURES
+    assert set(cf.M4_BASE_FEATURES) < set(cf.M4_FEATURES) < set(cf.M5_FEATURES)
+    assert set(cf.M5_BASE_FEATURES) < set(cf.M5_FEATURES)
+    assert not set(cf.CONDITION_FEATURES) & set(cf.M4_BASE_FEATURES)
+    assert ami_extra == cf.AMI_FEATURES
+    assert {"singles_30d", "singles_365d", "m1_prob", "m2_customer_hours"} <= set(
+        cf.M4_BASE_FEATURES
+    )
+    assert "tree_canopy_pct" in cf.M4_BASE_FEATURES
+    assert not {"pole_age_yrs", "years_since_trim"} & set(cf.STATIC_FEATURES)
     assert all(name.startswith("fc1_") for name in cf.WEATHER_FEATURES)
+    assert cf.GUST_COLUMN in cf.WEATHER_FEATURES
 
 
 def test_output_columns_are_ids_flags_targets_then_m5_features() -> None:
@@ -176,6 +335,7 @@ def test_output_columns_are_ids_flags_targets_then_m5_features() -> None:
     assert day[cf.M5_FEATURES].dtypes.map(lambda t: t == np.float32).all()
     assert isinstance(day["circuit_id"].dtype, pd.CategoricalDtype)
     assert not cf.HIDDEN_COLUMNS & set(day.columns)
+    assert set(cf.M5_FEATURES) <= set(day.columns)
 
 
 # ------------------------------------------------------------------------------ target and history
@@ -353,7 +513,7 @@ def test_circuits_without_ami_get_nan_ami_features_even_if_rows_exist() -> None:
     # Assert
     assert c3[cf.AMI_FEATURES].isna().all().all()
     assert c1.loc[c1["date"] >= DAYS[10], cf.AMI_FEATURES].notna().all().all()
-    assert c3[cf.M4_FEATURES].notna().all().all()
+    assert c3[cf.M4_BASE_FEATURES].notna().all().all()
     assert (c3["has_ami"] == 0).all()
 
 
@@ -384,7 +544,7 @@ def test_exposure_is_floored_for_zero_overhead() -> None:
     circuits = make_circuits({"C1": 0})
     circuits["pct_overhead"] = 0.0
     # Act
-    day = cf.build_circuit_day(
+    day = build_day(
         circuits, make_singles([]), make_ami([]), make_county(), make_preds(), START, END
     )
     # Assert
@@ -398,7 +558,7 @@ def test_rows_limited_to_county_dates_inside_range() -> None:
     preds = make_preds()
     county = county[county["date"] < DAYS[55]]
     # Act
-    day = cf.build_circuit_day(
+    day = build_day(
         make_circuits({"C1": 1}),
         make_singles([]),
         make_ami(["C1"]),
@@ -417,7 +577,7 @@ def test_other_counties_dates_do_not_leak_into_circuit_rows() -> None:
     county = make_county([COUNTY, OTHER_COUNTY])
     preds = make_preds([COUNTY, OTHER_COUNTY])
     # Act
-    day = cf.build_circuit_day(
+    day = build_day(
         make_circuits({"C1": 1}),
         make_singles([]),
         make_ami(["C1"]),
@@ -431,6 +591,405 @@ def test_other_counties_dates_do_not_leak_into_circuit_rows() -> None:
     assert len(day) == len(DAYS)
 
 
+# ------------------------------------------------------------------------------ condition
+
+
+def years_between(start: str | pd.Timestamp, end: str | pd.Timestamp) -> float:
+    return (pd.Timestamp(end) - pd.Timestamp(start)).days / DAYS_PER_YEAR
+
+
+def ages(installs: list[str], on: pd.Timestamp) -> np.ndarray:
+    return np.array([years_between(d, on) for d in installs])
+
+
+EQUIPMENT_FEATURES = [
+    "pole_age_mean",
+    "pole_age_p90",
+    "share_poles_over_60",
+    "transformer_age_mean",
+    "porcelain_cutout_share",
+    "sic_arrester_share",
+    "covered_conductor_share",
+]
+
+
+def with_events(rows: list[tuple[str, str, str]]) -> tuple[pd.DataFrame, ...]:
+    """Default condition records plus extra replacement events (event_date, asset_id, subtype)."""
+    trims, equipment, events = default_condition()
+    extra = make_events(equipment, rows)
+    return trims, equipment, pd.concat([events, extra], ignore_index=True)
+
+
+def with_trims(rows: list[tuple[str, str, str]]) -> tuple[pd.DataFrame, ...]:
+    """Default condition records plus extra trims (circuit_id, trim_date, kind)."""
+    trims, equipment, events = default_condition()
+    return pd.concat([trims, make_trims(rows)], ignore_index=True), equipment, events
+
+
+def same_through(base: pd.DataFrame, other: pd.DataFrame, last: int, columns: list[str]) -> None:
+    """Assert ``columns`` match on every day up to and including day index ``last``."""
+    keep = (base["date"] <= DAYS[last]).to_numpy()
+    pd.testing.assert_frame_equal(
+        base.loc[keep, columns].reset_index(drop=True),
+        other.loc[keep, columns].reset_index(drop=True),
+    )
+
+
+def test_trim_features_follow_last_cycle_trim_dated_before_the_day() -> None:
+    # Arrange
+    i = 40  # 2021-02-10
+    # Act
+    day = build()
+    # Assert
+    c1 = years_between("2019-03-01", DAYS[i])
+    c2 = years_between("2014-03-01", DAYS[i])
+    assert value(day, "C1", i, "years_since_trim") == pytest.approx(c1, rel=1e-5)
+    assert value(day, "C2", i, "years_since_trim") == pytest.approx(c2, rel=1e-5)
+    assert value(day, "C2", i, "trim_overdue_yrs") == pytest.approx(c2 - TARGET_YEARS, rel=1e-4)
+    # the hot-spot trim of 2020-12-01 does not restart the cycle clock of C3
+    assert value(day, "C3", i, "years_since_trim") == pytest.approx(
+        years_between("2020-07-01", DAYS[i]), rel=1e-5
+    )
+
+
+def test_trim_overdue_is_floored_at_zero() -> None:
+    # Arrange
+    i = 40
+    # Act
+    day = build()
+    # Assert: C1 is trimmed 1.9 years ago, well inside the 5-year cycle
+    assert value(day, "C1", i, "years_since_trim") < TARGET_YEARS
+    assert value(day, "C1", i, "trim_overdue_yrs") == 0.0
+    assert (day["trim_overdue_yrs"].dropna() >= 0).all()
+    assert value(day, "C2", i, "trim_overdue_yrs") > 0
+
+
+def test_overdue_crosses_zero_at_the_published_cycle_length() -> None:
+    # Arrange: the cycle trim is 12 days short of one cycle (1826 days) old on day 10
+    cycle_days = int(TARGET_YEARS * 365.25)
+    trim_date = DAYS[10] - pd.Timedelta(days=cycle_days - 12)
+    trims = make_trims([("C1", str(trim_date.date()), "cycle")])
+    _, equipment, events = default_condition()
+    # Act
+    day = build(condition=(trims, equipment, events))
+    # Assert: day 22 is 1826 days old (cycle is 1826.25), day 23 is 0.75 days over
+    assert value(day, "C1", 10, "trim_overdue_yrs") == 0.0
+    assert value(day, "C1", 22, "trim_overdue_yrs") == 0.0
+    assert value(day, "C1", 23, "trim_overdue_yrs") == pytest.approx(0.75 / DAYS_PER_YEAR, abs=1e-5)
+
+
+def test_circuit_without_any_cycle_trim_has_nan_trim_features_but_finite_regrowth() -> None:
+    # Arrange: only a hot-spot trim is on the books
+    trims = make_trims([("C1", "2020-12-01", "hotspot")])
+    _, equipment, events = default_condition()
+    # Act
+    day = build(condition=(trims, equipment, events))
+    c1 = day[day["circuit_id"] == "C1"]
+    # Assert
+    assert c1["years_since_trim"].isna().all()
+    assert c1["trim_overdue_yrs"].isna().all()
+    assert np.isfinite(c1["veg_encroach_est"]).all()
+
+
+def test_veg_encroach_est_matches_the_published_regrowth_recursion() -> None:
+    # Arrange
+    trims, _, _ = default_condition()
+    ids = pd.Index(["C1", "C2", "C3"], name="circuit_id")
+    canopy = pd.Series(0.4, index=ids)
+    burn_in = pd.Timestamp(CONDITION["burn_in_start"])
+    expected = encroachment_estimate(
+        trims,
+        canopy,
+        pd.date_range(burn_in, END),
+        CONDITION["vegetation"],
+        CONDITION["trim"]["hotspot_reset_fraction"],
+    )
+    first = (START - burn_in).days
+    # Act
+    day = build()
+    # Assert
+    for i in (0, 40, 59):
+        for c, cid in enumerate(ids):
+            assert value(day, cid, i, "veg_encroach_est") == pytest.approx(
+                expected[first + i, c], rel=1e-5
+            )
+    assert value(day, "C2", 40, "veg_encroach_est") > value(day, "C1", 40, "veg_encroach_est")
+
+
+def test_veg_wind_exposure_is_regrowth_times_leaf_on_times_gust() -> None:
+    # Arrange
+    day = build()
+    # Act
+    leaf_off = day[day["date"] == DAYS[3]]
+    leaf_on = day[day["date"] == DAYS[40]]
+    # Assert: gust column is 0.1 * day index
+    assert (leaf_off["veg_wind_exposure"] == 0).all()
+    np.testing.assert_allclose(
+        leaf_on["veg_wind_exposure"],
+        leaf_on["veg_encroach_est"] * leaf_on["leaf_on"] * leaf_on[cf.GUST_COLUMN],
+        rtol=1e-6,
+    )
+    assert (leaf_on["veg_wind_exposure"] > 0).all()
+    assert value(day, "C2", 40, "veg_wind_exposure") == pytest.approx(
+        value(day, "C2", 40, "veg_encroach_est") * 4.0, rel=1e-5
+    )
+
+
+def test_pole_and_transformer_ages_use_state_before_the_month_started() -> None:
+    # Arrange: the 1951 pole of C1 was replaced on 2020-09-15
+    i = 40
+    installs = ["2020-09-15", "1971-01-01", "1981-01-01", "2001-01-01"]
+    pole_ages = ages(installs, DAYS[i])
+    # Act
+    day = build()
+    # Assert
+    assert value(day, "C1", i, "pole_age_mean") == pytest.approx(pole_ages.mean(), rel=1e-5)
+    assert value(day, "C1", i, "pole_age_p90") == pytest.approx(
+        np.percentile(pole_ages, 90), rel=1e-5
+    )
+    assert value(day, "C1", i, "share_poles_over_60") == 0.0
+    expected_transformers = ages(["2001-01-01", "2011-01-01"], DAYS[i]).mean()
+    assert value(day, "C1", i, "transformer_age_mean") == pytest.approx(
+        expected_transformers, rel=1e-5
+    )
+    # ages keep growing inside a month while the asset set stays frozen
+    assert value(day, "C1", i + 1, "pole_age_mean") - value(
+        day, "C1", i, "pole_age_mean"
+    ) == pytest.approx(1 / DAYS_PER_YEAR, rel=1e-3)
+
+
+def test_single_pole_circuit_has_equal_mean_and_p90() -> None:
+    # Arrange
+    i = 20
+    expected = years_between("1991-01-01", DAYS[i])
+    # Act
+    day = build()
+    # Assert
+    assert value(day, "C3", i, "pole_age_mean") == pytest.approx(expected, rel=1e-5)
+    assert value(day, "C3", i, "pole_age_p90") == pytest.approx(expected, rel=1e-5)
+
+
+def test_share_of_poles_over_60_flips_the_day_after_the_sixtieth_birthday() -> None:
+    # Arrange: C2 has a pole installed 1961-02-10, exactly 60.0 years old on 2021-02-10
+    # Act
+    day = build()
+    # Assert
+    assert value(day, "C2", 39, "share_poles_over_60") == 0.0
+    assert value(day, "C2", 40, "share_poles_over_60") == 0.0  # 60.0 is not over 60
+    assert value(day, "C2", 41, "share_poles_over_60") == 0.5
+    pole_ages = ages(C2_POLES, DAYS[41])
+    assert value(day, "C2", 41, "pole_age_p90") == pytest.approx(
+        np.percentile(pole_ages, 90), rel=1e-5
+    )
+
+
+def test_shares_count_subtypes_and_are_nan_when_the_asset_type_is_missing() -> None:
+    # Arrange
+    i = 40
+    # Act
+    day = build()
+    # Assert: C1 has 1 of 2 porcelain cutouts, 1 of 2 sic arresters, 1 of 5 covered segments
+    assert value(day, "C1", i, "porcelain_cutout_share") == 0.5
+    assert value(day, "C1", i, "sic_arrester_share") == 0.5
+    assert value(day, "C1", i, "covered_conductor_share") == pytest.approx(0.2)
+    # C2 and C3 only own poles; C3 owns a single pole
+    for cid in ("C2", "C3"):
+        for name in (
+            "transformer_age_mean",
+            "porcelain_cutout_share",
+            "sic_arrester_share",
+            "covered_conductor_share",
+        ):
+            assert np.isnan(value(day, cid, i, name)), (cid, name)
+    assert not np.isnan(value(day, "C2", i, "pole_age_mean"))
+    # a circuit with assets but none of one subtype gets 0, not NaN
+    assert value(day, "C1", i, "covered_conductor_share") > 0
+
+
+def test_empty_inventory_gives_nan_equipment_features_and_zero_replacements() -> None:
+    # Arrange
+    trims, _, _ = default_condition()
+    equipment = make_equipment({})
+    events = make_events(equipment, [])
+    # Act
+    day = build(condition=(trims, equipment, events))
+    # Assert
+    assert day[EQUIPMENT_FEATURES].isna().all().all()
+    assert (day["replacements_365d"] == 0).all()
+    assert day[cf.CONDITION_FEATURES].dtypes.map(lambda t: t == np.float32).all()
+
+
+def test_replacements_365d_counts_events_dated_d_minus_365_through_d_minus_1() -> None:
+    # Arrange: 2020-01-10 is 365 days before 2021-01-09 (2020 is a leap year)
+    trims, equipment, _ = default_condition()
+    rows = [
+        ("2020-01-10", "C1-pole-1", ""),
+        ("2021-02-01", "C1-pole-2", ""),
+        ("2021-04-01", "C1-pole-3", ""),  # after the grid
+    ]
+    events = pd.concat(
+        [
+            make_events(equipment, rows),
+            make_events(equipment, [("2021-01-20", "C1-pole-0", "")], circuit="ZZ"),
+        ],
+        ignore_index=True,
+    )
+    # Act
+    day = build(condition=(trims, equipment, events))
+    # Assert
+    assert value(day, "C1", 0, "replacements_365d") == 1
+    assert value(day, "C1", 8, "replacements_365d") == 1  # 2021-01-09: D-365 is the event date
+    assert value(day, "C1", 9, "replacements_365d") == 0  # 2021-01-10: event is 366 days back
+    assert value(day, "C1", 31, "replacements_365d") == 0  # an event ON D is not yet known
+    assert value(day, "C1", 32, "replacements_365d") == 1
+    assert value(day, "C1", 59, "replacements_365d") == 1
+    assert (day.loc[day["circuit_id"] != "C1", "replacements_365d"] == 0).all()
+
+
+def test_replacements_365d_counts_every_event_kind_in_the_window() -> None:
+    # Arrange: two events on one day plus one a month later, all for C1
+    trims, equipment, _ = default_condition()
+    rows = [
+        ("2020-12-01", "C1-pole-1", ""),
+        ("2020-12-01", "C1-cutout-0", "polymer"),
+        ("2021-01-05", "C1-arrester-0", "mov"),
+    ]
+    events = make_events(equipment, rows)
+    # Act
+    day = build(condition=(trims, equipment, events))
+    # Assert
+    assert value(day, "C1", 3, "replacements_365d") == 2
+    assert value(day, "C1", 6, "replacements_365d") == 3
+    assert value(day, "C1", 59, "replacements_365d") == 3
+
+
+@pytest.mark.parametrize("offset", [0, 10, 25])
+@pytest.mark.parametrize("kind", ["cycle", "hotspot"])
+def test_leakage_trim_dated_d_or_later_never_changes_day_d(kind: str, offset: int) -> None:
+    # Arrange: the trim is booked on day T; day T and earlier must not see it
+    t = 30 + offset
+    base = build()
+    # Act
+    other = build(condition=with_trims([("C2", str(DAYS[t].date()), kind)]))
+    # Assert
+    same_through(base, other, t, cf.CONDITION_FEATURES)
+    assert value(other, "C2", t + 1, "veg_encroach_est") != value(
+        base, "C2", t + 1, "veg_encroach_est"
+    )
+    if kind == "cycle":
+        assert value(other, "C2", t + 1, "years_since_trim") < 0.01
+        assert value(other, "C2", t + 1, "trim_overdue_yrs") == 0.0
+        assert value(base, "C2", t + 1, "trim_overdue_yrs") > 0.0
+    else:
+        assert value(other, "C2", t + 1, "years_since_trim") == value(
+            base, "C2", t + 1, "years_since_trim"
+        )
+
+
+def test_leakage_trim_after_the_grid_changes_nothing() -> None:
+    # Arrange
+    base = build()
+    # Act
+    other = build(
+        condition=with_trims([("C2", "2021-06-01", "cycle"), ("C1", "2022-01-01", "cycle")])
+    )
+    # Assert
+    same_through(base, other, len(DAYS) - 1, cf.CONDITION_FEATURES)
+
+
+@pytest.mark.parametrize("t", [30, 31, 40, 55])
+def test_leakage_equipment_event_is_visible_from_the_next_month_only(t: int) -> None:
+    # Arrange: replace the 1971 pole of C1 on day T; ages only roll at the next month's first day
+    base = build()
+    other = build(condition=with_events([(str(DAYS[t].date()), "C1-pole-1", "")]))
+    visible = (DAYS[t].to_period("M") + 1).to_timestamp()
+    first = int((visible - START).days)
+    # Act / Assert
+    same_through(base, other, first - 1, EQUIPMENT_FEATURES)
+    assert value(other, "C1", first, "pole_age_mean") < value(base, "C1", first, "pole_age_mean")
+    # replacement counts are exact: unchanged through T, one more from T+1
+    same_through(base, other, t, ["replacements_365d"])
+    assert value(other, "C1", t + 1, "replacements_365d") == (
+        value(base, "C1", t + 1, "replacements_365d") + 1
+    )
+    # other circuits never see C1's event
+    for cid in ("C2", "C3"):
+        assert value(other, cid, 59, "pole_age_mean") == value(base, cid, 59, "pole_age_mean")
+
+
+@pytest.mark.parametrize(
+    ("asset_id", "new_subtype", "column"),
+    [
+        ("C1-pole-1", "", "pole_age_mean"),
+        ("C1-pole-1", "", "pole_age_p90"),
+        ("C1-transformer-0", "", "transformer_age_mean"),
+        ("C1-cutout-0", "polymer", "porcelain_cutout_share"),
+        ("C1-arrester-0", "mov", "sic_arrester_share"),
+        ("C1-conductor-4", "bare", "covered_conductor_share"),
+    ],
+)
+def test_leakage_any_equipment_event_dated_d_leaves_day_d_unchanged(
+    asset_id: str, new_subtype: str, column: str
+) -> None:
+    # Arrange: event on 2021-02-10; the table ends 2021-03-01, the next month's first day
+    t = 40
+    base = build()
+    # Act
+    other = build(condition=with_events([(str(DAYS[t].date()), asset_id, new_subtype)]))
+    # Assert
+    same_through(base, other, t, cf.CONDITION_FEATURES)
+    same_through(base, other, 58, EQUIPMENT_FEATURES)  # rest of February: still frozen
+    assert value(other, "C1", 59, column) != value(base, "C1", 59, column)
+
+
+def test_leakage_equipment_event_after_the_grid_changes_nothing() -> None:
+    # Arrange
+    base = build()
+    # Act
+    other = build(
+        condition=with_events([("2021-03-02", "C1-pole-1", ""), ("2022-01-01", "C2-pole-0", "")])
+    )
+    # Assert
+    same_through(base, other, len(DAYS) - 1, cf.CONDITION_FEATURES)
+
+
+def test_condition_grid_rejects_a_start_before_the_burn_in() -> None:
+    # Arrange
+    early = copy.deepcopy(CONDITION)
+    early["burn_in_start"] = "2021-01-02"
+    # Act / Assert
+    with pytest.raises(ValueError, match="burn_in_start"):
+        build_day(
+            make_circuits({"C1": 1}),
+            make_singles([]),
+            make_ami(["C1"]),
+            make_county(),
+            make_preds(),
+            cfg_condition=early,
+        )
+
+
+@pytest.mark.parametrize("table", ["trims", "equipment", "events"])
+def test_missing_condition_columns_raise(table: str) -> None:
+    # Arrange
+    trims, equipment, events = default_condition()
+    broken = {
+        "trims": (trims.drop(columns=["kind"]), equipment, events, "trim_events"),
+        "equipment": (trims, equipment.drop(columns=["subtype"]), events, "equipment"),
+        "events": (trims, equipment, events.drop(columns=["event_date"]), "equipment_events"),
+    }[table]
+    # Act / Assert
+    with pytest.raises(ValueError, match=f"{broken[3]} is missing columns"):
+        build_day(
+            make_circuits({"C1": 1}),
+            make_singles([]),
+            make_ami(["C1"]),
+            make_county(),
+            make_preds(),
+            condition=broken[:3],
+        )
+
+
 # ------------------------------------------------------------------------------ errors
 
 
@@ -439,7 +998,7 @@ def test_missing_columns_raise() -> None:
     singles = make_singles([]).drop(columns=["hidden_behind_multiple"])
     # Act / Assert
     with pytest.raises(ValueError, match="singles is missing columns"):
-        cf.build_circuit_day(
+        build_day(
             make_circuits({"C1": 1}),
             singles,
             make_ami(["C1"]),
@@ -456,7 +1015,7 @@ def test_no_day_ahead_scenario_raises() -> None:
     preds["scenario"] = "A_observed"
     # Act / Assert
     with pytest.raises(ValueError, match="B_day_ahead"):
-        cf.build_circuit_day(
+        build_day(
             make_circuits({"C1": 1}),
             make_singles([]),
             make_ami(["C1"]),
@@ -472,7 +1031,7 @@ def test_duplicate_county_rows_raise() -> None:
     county = pd.concat([make_county(), make_county().iloc[:1]], ignore_index=True)
     # Act / Assert
     with pytest.raises(ValueError, match="duplicate"):
-        cf.build_circuit_day(
+        build_day(
             make_circuits({"C1": 1}),
             make_singles([]),
             make_ami(["C1"]),
@@ -488,7 +1047,7 @@ def test_duplicate_circuit_ids_raise() -> None:
     circuits = pd.concat([make_circuits({"C1": 1}), make_circuits({"C1": 1})], ignore_index=True)
     # Act / Assert
     with pytest.raises(ValueError, match="duplicate circuit_id"):
-        cf.build_circuit_day(
+        build_day(
             circuits, make_singles([]), make_ami(["C1"]), make_county(), make_preds(), START, END
         )
 
@@ -498,7 +1057,7 @@ def test_no_shared_county_dates_raises() -> None:
     circuits = make_circuits({"C1": 1}, county="26999")
     # Act / Assert
     with pytest.raises(ValueError, match="no circuit-day rows"):
-        cf.build_circuit_day(
+        build_day(
             circuits, make_singles([]), make_ami(["C1"]), make_county(), make_preds(), START, END
         )
 
@@ -540,10 +1099,14 @@ def test_mask_ami_keeps_exactly_the_covered_share_and_leaves_m4_alone() -> None:
 
 
 def write_inputs(cfg: Config, drop: str | None = None) -> None:
+    trims, equipment, events = default_condition()
     tables = {
         "circuits.parquet": make_circuits({"C1": 1, "C2": 1, "C3": 0}),
         "singles.parquet": make_singles([("C1", 10, 0)]),
         "ami_daily.parquet": make_ami(["C1", "C2"]),
+        "trim_events.parquet": trims,
+        "equipment.parquet": equipment,
+        "equipment_events.parquet": events,
         "county_features.parquet": make_county(),
         "county_predictions.parquet": make_preds(),
     }
@@ -619,6 +1182,50 @@ def test_run_rejects_changed_history_config(cfg: Config) -> None:
     # Act / Assert
     with pytest.raises(ConfigError, match="circuit_history_days"):
         cf.run(cfg)
+
+
+@pytest.mark.parametrize(
+    "name", ["trim_events.parquet", "equipment.parquet", "equipment_events.parquet"]
+)
+def test_run_names_synth_for_each_missing_condition_input(cfg: Config, name: str) -> None:
+    # Arrange
+    write_inputs(cfg, drop=name)
+    # Act / Assert
+    with pytest.raises(FileNotFoundError, match=f"{name}.*python -m outage synth"):
+        cf.run(cfg)
+
+
+@pytest.mark.parametrize(
+    "name", ["trim_events.parquet", "equipment.parquet", "equipment_events.parquet"]
+)
+def test_run_recomputes_when_a_condition_input_is_newer(cfg: Config, name: str) -> None:
+    # Arrange
+    write_inputs(cfg)
+    shift_dates_to_2019(cfg)
+    first = cf.run(cfg)
+    out = cfg.processed / cf.OUT_FILE
+    newer = out.stat().st_mtime + 10
+    os.utime(cfg.processed / name, (newer, newer))
+    # Act
+    second = cf.run(cfg)
+    # Assert
+    assert first["skipped"] is False
+    assert second["skipped"] is False
+
+
+def test_run_writes_condition_features_without_hidden_columns(cfg: Config) -> None:
+    # Arrange
+    write_inputs(cfg)
+    shift_dates_to_2019(cfg)
+    # Act
+    cf.run(cfg)
+    table = pd.read_parquet(cfg.processed / cf.OUT_FILE)
+    # Assert
+    assert set(cf.CONDITION_FEATURES) <= set(table.columns)
+    assert not cf.HIDDEN_COLUMNS & set(table.columns)
+    c2 = table[table["circuit_id"] == "C2"]
+    assert c2["years_since_trim"].notna().all()  # C2 was trimmed in 2014
+    assert (table["trim_overdue_yrs"].dropna() >= 0).all()
 
 
 def test_inputs_never_include_hidden_truth_files() -> None:

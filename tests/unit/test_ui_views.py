@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import datetime as dt
+import shutil
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
+from outage.config import REPO_ROOT
+from outage.ui import data as ui_data
 from outage.ui.format import CSS
 from outage.ui.maps import resolve_map_style
 from outage.ui.views import ami, common, home, planner, statewide
@@ -63,7 +68,7 @@ def _map_style_script() -> None:
     st.session_state["style"] = view_common.map_style()
 
 
-def test_page_specs_point_at_existing_sections_with_one_default_home():
+def test_page_specs_point_at_existing_sections_with_one_default_page():
     # Arrange
     specs = common.PAGES
 
@@ -75,10 +80,28 @@ def test_page_specs_point_at_existing_sections_with_one_default_home():
 
     # Assert
     assert all(scripts_exist)
-    assert defaults == ["Home"]
+    assert defaults == ["Tomorrow"]
     assert specs[0].default
     assert len(set(urls)) == len(urls)
     assert len(set(titles)) == len(titles)
+
+
+def test_pages_are_the_six_planner_pages_with_their_url_paths():
+    # Arrange
+    expected = [
+        ("Tomorrow", ""),
+        ("Storm Outlook", "storm"),
+        ("Crew Plan", "crew"),
+        ("Circuit Condition", "condition"),
+        ("AMI Alerts", "ami"),
+        ("About the Data", "about"),
+    ]
+
+    # Act
+    rows = [(spec.title, spec.url_path) for spec in common.PAGES]
+
+    # Assert
+    assert rows == expected
 
 
 def test_page_objects_follow_the_bar_order_with_titles_icons_and_urls():
@@ -441,19 +464,6 @@ def _risk_frame() -> pd.DataFrame:
     )
 
 
-def test_risk_dates_and_default_date_pick_the_highest_total_risk():
-    # Arrange
-    risk = _risk_frame()
-
-    # Act
-    dates = planner.risk_dates(risk)
-    default = planner.default_date(risk)
-
-    # Assert
-    assert dates == [dt.date(2024, 7, 1), dt.date(2024, 7, 2)]
-    assert default == dt.date(2024, 7, 2)
-
-
 def test_map_frame_fills_missing_risk_and_drivers_without_touching_the_input():
     # Arrange
     frame = pd.DataFrame(
@@ -472,55 +482,6 @@ def test_map_frame_fills_missing_risk_and_drivers_without_touching_the_input():
     assert list(out["risk"]) == [0.0, 0.5]
     assert list(out["driver_1"]) == ["", "x"]
     assert np.isnan(frame.loc[0, "risk"])
-
-
-def test_risk_summary_scores_only_circuits_with_a_risk_value():
-    # Arrange
-    frame = pd.DataFrame({"risk": [0.5, np.nan, 0.25], "n_singles": [2, 1, np.nan]})
-
-    # Act
-    summary = planner.risk_summary(frame)
-
-    # Assert
-    assert summary["circuits"] == 3
-    assert summary["scored"] == 2
-    assert summary["mean_risk"] == pytest.approx(0.375)
-    assert summary["expected_singles"] == pytest.approx(0.75)
-    assert summary["actual_singles"] == 3
-    assert summary["actual_circuits"] == 2
-
-
-def test_risk_summary_has_no_mean_without_scores():
-    # Arrange
-    frame = pd.DataFrame({"risk": [np.nan], "n_singles": [np.nan]})
-
-    # Act
-    summary = planner.risk_summary(frame)
-
-    # Assert
-    assert summary["mean_risk"] is None
-    assert summary["actual_singles"] == 0
-
-
-def test_summary_cards_format_each_headline_value():
-    # Arrange
-    summary = {
-        "circuits": 20,
-        "scored": 18,
-        "mean_risk": 0.5234,
-        "expected_singles": 10.25,
-        "actual_singles": 65,
-        "actual_circuits": 40,
-    }
-
-    # Act
-    cards = planner.summary_cards(summary, planner.MODEL_M5, dt.date(2024, 7, 15))
-
-    # Assert
-    assert cards[0] == ("Circuits shown", "20", "18 with a risk score")
-    assert cards[1] == ("Mean circuit risk", "52.3%", planner.MODEL_M5)
-    assert cards[2] == ("Expected circuits with a single", "10.3", "sum of circuit risk")
-    assert cards[3] == ("Actual circuits with a single", "40", "65 singles on Jul 15, 2024")
 
 
 def test_cost_argument_is_none_only_for_the_unchanged_placeholder():
@@ -546,44 +507,6 @@ def test_work_point_frame_renames_the_day_ahead_probability():
     # Assert
     assert list(points.columns) == ["county_fips", "p_outage"]
     assert points["p_outage"].tolist() == [0.4]
-
-
-def test_sweep_table_formats_names_percentages_and_drivers():
-    # Arrange
-    sweep = pd.DataFrame(
-        {
-            "rank": [1, 2],
-            "circuit_id": ["C001", "C002"],
-            "county_fips": ["26163", "99999"],
-            "risk": [0.8, 0.25],
-            "distance_mi": [0.0, 3.26],
-            "driver_1": ["fc1_gust_max_mph", None],
-            "driver_2": ["", None],
-            "driver_3": [None, None],
-            "expected_singles": [0.8, 0.25],
-        }
-    )
-
-    # Act
-    table = planner.sweep_table(sweep, {"26163": "Wayne"})
-
-    # Assert
-    assert list(table["County"]) == ["Wayne", "99999"]
-    assert list(table["Risk"]) == ["80%", "25%"]
-    assert list(table["Miles to a work area"]) == ["0.0", "3.3"]
-    assert list(table["Drivers"]) == ["gust max mph (day-ahead)", ""]
-
-
-def test_sweep_table_is_empty_with_its_columns_for_no_circuits():
-    # Arrange
-    sweep = pd.DataFrame(columns=["rank"])
-
-    # Act
-    table = planner.sweep_table(sweep, {})
-
-    # Assert
-    assert table.empty
-    assert list(table.columns) == list(planner.SWEEP_COLUMNS)
 
 
 def test_backtest_table_skips_models_without_rows_and_guards_zero_singles():
@@ -718,69 +641,6 @@ def test_waveform_table_formats_each_measure():
     assert list(table["Flagged: sag"]) == ["0.82", "0.30", "10", "—"]
 
 
-# ---------------------------------------------------------------------------
-# home
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("years", "expected"),
-    [
-        ([2018, 2025], "2018–2025"),
-        ([2024, 2024], "2024"),
-        (None, "—"),
-        ([], "—"),
-    ],
-)
-def test_period_label_spans_the_years(years, expected):
-    # Arrange
-    value = years
-
-    # Act
-    label = home.period_label(value)
-
-    # Assert
-    assert label == expected
-
-
-def test_page_list_names_every_page_but_home_with_its_blurb():
-    # Arrange
-    expected = [spec.title for spec in common.PAGES if not spec.default]
-
-    # Act
-    lines = home.page_list().splitlines()
-
-    # Assert
-    assert [line.split("**")[1] for line in lines] == expected
-    assert all(": " in line for line in lines)
-
-
-def test_county_count_prefers_the_summary_then_the_table_rows():
-    # Arrange
-    with_summary = {"counties": 83}
-    without = {}
-
-    # Act
-    from_summary = home.county_count(with_summary, 3)
-    from_rows = home.county_count(without, 3)
-
-    # Assert
-    assert from_summary == 83
-    assert from_rows == 3
-
-
-def test_real_vs_synthetic_table_has_both_layers():
-    # Arrange
-    layers = ("Real", "Synthetic")
-
-    # Act
-    table = home.real_vs_synthetic_table()
-
-    # Assert
-    assert table.startswith("| Layer | Data | Used for |")
-    assert all(f"| {layer} |" in table for layer in layers)
-
-
 def test_peak_day_index_picks_the_day_with_most_customer_hours() -> None:
     # Arrange
     days = [dt.date(2023, 2, 20), dt.date(2023, 2, 21), dt.date(2023, 2, 22)]
@@ -798,27 +658,6 @@ def test_peak_day_index_picks_the_day_with_most_customer_hours() -> None:
     assert peak == 2
     assert quiet == 0
     assert empty == 0
-
-
-def test_default_date_prefers_the_best_focused_sweep_day():
-    # Arrange: 07-01 catches most but sweeps too many circuits; 07-02 is the best focused day
-    risk = _risk_frame()
-    sweep = pd.DataFrame(
-        {
-            "model": ["M5", "M5", "M5", "M4"],
-            "date": pd.to_datetime(["2024-07-01", "2024-07-02", "2024-07-03", "2024-07-03"]),
-            "n_swept": [500, 40, 30, 10],
-            "captured": [90, 25, 10, 99],
-        }
-    )
-    # Act
-    focused = planner.default_date(risk, sweep, max_swept=100)
-    none_fit = planner.default_date(risk, sweep, max_swept=5)
-    no_sweep = planner.default_date(risk, sweep.iloc[0:0], max_swept=100)
-    # Assert
-    assert focused == dt.date(2024, 7, 2)
-    assert none_fit == planner.default_date(risk)  # falls back to the highest total risk
-    assert no_sweep == planner.default_date(risk)
 
 
 def _ami_rows(circuit: str, signatures: list[int], singles: list[int]) -> pd.DataFrame:
@@ -884,3 +723,919 @@ def test_showcase_ignores_stuck_readings_and_singles_after_a_recent_one():
     # Assert: A counts 3 (one real day), B is excluded, C counts 3 on two real days
     assert pick == (dt.date(2024, 7, 8), "A")
     assert ami.showcase(rows[rows["circuit_id"] != "A"], dates) == (dt.date(2024, 7, 8), "C")
+
+
+# ---------------------------------------------------------------------------
+# shared issue date
+# ---------------------------------------------------------------------------
+
+DAYS = [dt.date(2024, 7, 1), dt.date(2024, 7, 2), dt.date(2024, 7, 3)]
+
+
+def _issue_script(page_key: str = "a") -> None:
+    # Run by AppTest: issue_date() draws a date picker, so it needs a script run.
+    import datetime as dt_
+
+    import streamlit as st
+
+    from outage.ui.views import common as view_common
+
+    days = [dt_.date(2024, 7, 1), dt_.date(2024, 7, 2), dt_.date(2024, 7, 3)]
+    st.session_state["picked"] = view_common.issue_date(days, page_key)
+
+
+def test_shared_day_defaults_to_the_last_day_and_clamps_a_stale_pick():
+    # Arrange
+    def script() -> None:
+        import datetime as dt_
+
+        import streamlit as st
+
+        from outage.ui.views import common as view_common
+
+        days = [dt_.date(2024, 7, 1), dt_.date(2024, 7, 3)]
+        st.session_state["fresh"] = view_common.shared_day(days)
+        st.session_state[view_common.ISSUE_DAY_KEY] = dt_.date(2024, 6, 1)
+        st.session_state["early"] = view_common.shared_day(days)
+        st.session_state[view_common.ISSUE_DAY_KEY] = dt_.date(2025, 1, 1)
+        st.session_state["late"] = view_common.shared_day(days)
+        st.session_state[view_common.ISSUE_DAY_KEY] = dt_.date(2024, 7, 2)
+        st.session_state["inside"] = view_common.shared_day(days)
+
+    # Act
+    at = AppTest.from_function(script).run()
+
+    # Assert
+    assert not at.exception
+    assert at.session_state["fresh"] == dt.date(2024, 7, 3)
+    assert at.session_state["early"] == dt.date(2024, 7, 1)
+    assert at.session_state["late"] == dt.date(2024, 7, 3)
+    assert at.session_state["inside"] == dt.date(2024, 7, 2)
+
+
+def test_issue_date_opens_on_the_last_day_and_writes_the_pick_back():
+    # Arrange
+    at = AppTest.from_function(_issue_script).run()
+    first = at.session_state["picked"]
+
+    # Act
+    at.date_input(key="issue_a").set_value(dt.date(2024, 7, 2)).run()
+
+    # Assert
+    assert not at.exception
+    assert first == DAYS[-1]
+    assert at.session_state["picked"] == DAYS[1]
+    assert at.session_state[common.ISSUE_DAY_KEY] == DAYS[1]
+    assert any("Outlook for Tue Jul 02, 2024" in c.value for c in at.caption)
+
+
+def test_issue_date_on_a_second_page_starts_on_the_day_picked_on_the_first():
+    # Arrange
+    at = AppTest.from_function(_issue_script, args=("home",)).run()
+    at.date_input(key="issue_home").set_value(dt.date(2024, 7, 1)).run()
+    carried = at.session_state[common.ISSUE_DAY_KEY]
+
+    # Act
+    other = AppTest.from_function(_issue_script, args=("crew",))
+    other.session_state[common.ISSUE_DAY_KEY] = carried
+    other.run()
+
+    # Assert
+    assert other.session_state["picked"] == dt.date(2024, 7, 1)
+    assert other.date_input(key="issue_crew").value == dt.date(2024, 7, 1)
+
+
+def test_issue_caption_names_the_day_and_the_morning_it_was_issued():
+    # Arrange
+    day = dt.date(2024, 7, 15)
+
+    # Act
+    caption = common.issue_caption(day)
+
+    # Assert
+    assert caption == "Outlook for Mon Jul 15, 2024, issued Sun Jul 14 about 10:00 ET"
+
+
+# ---------------------------------------------------------------------------
+# planner: the why of a circuit
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cache():
+    """Streamlit caches are process-wide; clear them around every test."""
+    # Arrange
+    st.cache_data.clear()
+    yield
+    st.cache_data.clear()
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch, fixtures_dir: Path) -> Path:
+    """Point the pages at the committed fixture world."""
+    # Arrange
+    folder = fixtures_dir / "app"
+    monkeypatch.setenv(ui_data.APP_DIR_ENV, str(folder))
+    return folder
+
+
+@pytest.fixture
+def world_copy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fixtures_dir: Path) -> Path:
+    """A writable copy of the fixture world, for tests that change a table."""
+    # Arrange
+    folder = tmp_path / "app"
+    shutil.copytree(fixtures_dir / "app", folder)
+    monkeypatch.setenv(ui_data.APP_DIR_ENV, str(folder))
+    return folder
+
+
+def test_why_text_joins_the_notable_facts_in_reading_order():
+    # Arrange
+    row = {
+        "trim_overdue_yrs": 1.8,
+        "tree_canopy_pct": 0.64,
+        "gust_mph": 47.0,
+        "ami_sags": 3,
+    }
+
+    # Act
+    text = planner.why_text(row)
+
+    # Assert
+    assert text == "trim 1.8 yrs overdue · 64% canopy · 47 mph gusts forecast · 3 AMI sags in 7 d"
+
+
+def test_why_text_skips_facts_that_are_not_notable_and_missing_values():
+    # Arrange
+    quiet = {
+        "trim_overdue_yrs": 0.0,  # on time
+        "tree_canopy_pct": 0.399,
+        "gust_mph": 39.0,
+        "share_poles_over_60": 0.1,
+        "ami_sags": 0,
+        "ami_signatures": float("nan"),
+    }
+
+    # Act
+    text = planner.why_text(quiet)
+    empty = planner.why_text({})
+    junk = planner.why_text({"trim_overdue_yrs": "n/a", "gust_mph": float("inf")})
+
+    # Assert
+    assert text == planner.NO_WHY
+    assert empty == planner.NO_WHY
+    assert junk == planner.NO_WHY
+
+
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        ({"tree_canopy_pct": planner.CANOPY_MIN_SHARE}, "40% canopy"),
+        ({"gust_mph": planner.GUST_MIN_MPH}, "40 mph gusts forecast"),
+        ({"trim_overdue_yrs": 0.05}, "trim 0.1 yrs overdue"),
+        ({"share_poles_over_60": 0.31}, "31% of poles over 60 yrs"),
+        ({"ami_sags": 1}, "1 AMI sag in 7 d"),
+        ({"ami_signatures": 1}, "1 AMI fault signature in 7 d"),
+        ({"ami_signatures": 2}, "2 AMI fault signatures in 7 d"),
+    ],
+)
+def test_why_text_thresholds_are_inclusive_where_named(row, expected):
+    # Arrange
+    values = row
+
+    # Act
+    text = planner.why_text(values)
+
+    # Assert
+    assert text == expected
+
+
+def test_why_text_uses_the_ami_window_length_it_is_given():
+    # Arrange
+    row = {"ami_sags": 2}
+
+    # Act
+    text = planner.why_text(row, window_days=14)
+
+    # Assert
+    assert text == "2 AMI sags in 14 d"
+
+
+def test_why_text_adds_driver_phrases_but_not_ones_a_fact_already_says():
+    # Arrange
+    row = {
+        "tree_canopy_pct": 0.64,
+        "gust_mph": 47.0,
+        "driver_1": "47 mph gusts forecast",  # same topic as the gust fact
+        "driver_2": "fc1_precip_in",  # raw feature name: prettified
+        "driver_3": "3 days since a storm",  # a phrase: kept as is
+    }
+
+    # Act
+    text = planner.why_text(row)
+
+    # Assert
+    assert text == (
+        "64% canopy · 47 mph gusts forecast · precip in (day-ahead) · 3 days since a storm"
+    )
+
+
+def test_why_text_without_facts_falls_back_to_the_drivers():
+    # Arrange
+    row = {"driver_1": "fc1_gust_max_mph", "driver_2": None, "driver_3": "  "}
+
+    # Act
+    text = planner.why_text(row)
+
+    # Assert
+    assert text == "gust max mph (day-ahead)"
+
+
+def test_gust_by_county_reads_the_forecast_column_when_there_is_one():
+    # Arrange
+    with_gust = pd.DataFrame({"county_fips": ["26163", "26125"], "fc1_gust_max_mph": [45.0, None]})
+    without = pd.DataFrame({"county_fips": ["26163"], "p_day_ahead": [0.4]})
+
+    # Act
+    found = planner.gust_by_county(with_gust)
+    missing = planner.gust_by_county(without)
+
+    # Assert
+    assert found["26163"] == 45.0
+    assert np.isnan(found["26125"])
+    assert missing.empty
+
+
+def test_ami_window_counts_stop_at_d_minus_2_and_span_the_window():
+    # Arrange: one sag a day from Jun 20 to Jul 10, so a window shows exactly which days count
+    days = pd.date_range("2024-06-20", "2024-07-10", freq="D")
+    ami_rows = pd.DataFrame(
+        {
+            "circuit_id": "C001",
+            "date": days,
+            "sag_count": 1.0,
+            "incipient_signature_count": 1.0,
+        }
+    )
+
+    # Act
+    counts = planner.ami_window_counts(ami_rows, dt.date(2024, 7, 8), lag_days=2, window_days=7)
+    none = planner.ami_window_counts(
+        ami_rows.iloc[0:0], dt.date(2024, 7, 8), lag_days=2, window_days=7
+    )
+
+    # Assert: Jun 30 to Jul 6 inclusive is 7 days; Jul 7 and 8 (after D-2) are not read
+    assert list(counts.columns) == ["circuit_id", "ami_sags", "ami_signatures"]
+    assert counts.loc[0, "ami_sags"] == 7
+    assert counts.loc[0, "ami_signatures"] == 7
+    assert none.empty
+
+
+def _context_inputs() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    rows = pd.DataFrame(
+        {
+            "circuit_id": ["C1", "C2"],
+            "county_fips": ["26163", "26125"],
+            "risk": [0.6, 0.3],
+            "driver_1": ["", None],
+            "driver_2": ["", None],
+            "driver_3": ["", None],
+        }
+    )
+    condition = pd.DataFrame(
+        {
+            "circuit_id": ["C1", "C2"],
+            "n_customers": [900, 400],
+            "tree_canopy_pct": [0.64, 0.10],
+            "trim_overdue_yrs": [1.8, 0.0],
+            "share_poles_over_60": [0.1, 0.5],
+        }
+    )
+    county_day = pd.DataFrame({"county_fips": ["26163"], "fc1_gust_max_mph": [47.0]})
+    counts = pd.DataFrame({"circuit_id": ["C1"], "ami_sags": [3.0], "ami_signatures": [0.0]})
+    return rows, condition, county_day, counts
+
+
+def test_with_context_adds_customers_condition_gust_ami_and_the_why():
+    # Arrange
+    rows, condition, county_day, counts = _context_inputs()
+
+    # Act
+    out = planner.with_context(rows, condition, county_day, counts)
+
+    # Assert
+    assert list(out["n_customers"]) == [900, 400]
+    assert out.loc[0, "why"] == (
+        "trim 1.8 yrs overdue · 64% canopy · 47 mph gusts forecast · 3 AMI sags in 7 d"
+    )
+    assert out.loc[1, "why"] == "50% of poles over 60 yrs"
+    assert np.isnan(out.loc[1, "gust_mph"])
+
+
+def test_with_context_keeps_columns_the_rows_already_have_and_works_without_gusts():
+    # Arrange
+    rows, condition, county_day, counts = _context_inputs()
+    rows = rows.assign(n_customers=[5, 6], tree_canopy_pct=[0.01, 0.02])
+    county_day = county_day.drop(columns="fc1_gust_max_mph")
+
+    # Act
+    out = planner.with_context(rows, condition, county_day, counts)
+
+    # Assert
+    assert list(out["n_customers"]) == [5, 6]
+    assert out["gust_mph"].isna().all()
+    assert "canopy" not in out.loc[0, "why"]  # the rows' own canopy (1%) wins
+
+
+# ---------------------------------------------------------------------------
+# planner: work areas and sweep lists
+# ---------------------------------------------------------------------------
+
+
+def _geo_circuits() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "circuit_id": ["A1", "A2", "B1", "C1"],
+            "county_fips": ["1", "1", "2", "3"],
+            "lat": [42.0, 42.01, 42.02, 43.0],
+            "lon": [-83.0, -83.0, -83.0, -83.0],
+            "n_customers": [100, 200, 300, 400],
+        }
+    )
+
+
+def _geo_frame() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "circuit_id": ["A1", "A2", "B1", "C1"],
+            "risk": [0.9, 0.5, 0.4, 0.8],
+            "driver_1": "",
+            "driver_2": "",
+            "driver_3": "",
+        }
+    )
+
+
+def test_day_sweep_returns_the_work_points_and_the_ranked_list():
+    # Arrange
+    county_day = pd.DataFrame({"county_fips": ["1", "2"], "p_day_ahead": [0.8, 0.1]})
+
+    # Act
+    work, sweep = planner.day_sweep(
+        _geo_frame(),
+        _geo_circuits(),
+        county_day,
+        storm_threshold=0.5,
+        risk_threshold=0.3,
+        radius_miles=5.0,
+    )
+
+    # Assert: only county 1 is a work area; county 2's B1 is 1.4 miles away and risky enough
+    assert set(work["county_fips"]) == {"1"}
+    assert list(sweep["circuit_id"]) == ["A1", "A2", "B1"]
+
+
+def test_assign_areas_keeps_a_circuit_in_its_own_work_county_else_the_nearest():
+    # Arrange
+    circuits = _geo_circuits()
+    work = circuits.loc[
+        circuits["county_fips"].isin(["1", "3"]), ["circuit_id", "lat", "lon", "county_fips"]
+    ]
+    sweep = circuits.loc[[0, 2, 3], ["circuit_id", "county_fips"]]  # A1, B1 and C1
+
+    # Act
+    areas = planner.assign_areas(sweep, circuits, work)
+    empty = planner.assign_areas(sweep.iloc[0:0], circuits, work)
+
+    # Assert: B1 is 0.7 miles from A2 and far from C1
+    assert list(areas) == ["1", "1", "3"]
+    assert empty.empty
+
+
+def _area_inputs() -> tuple[pd.DataFrame, pd.DataFrame]:
+    county_day = pd.DataFrame(
+        {
+            "county_fips": ["1", "2", "3"],
+            "p_day_ahead": [0.7, 0.9, 0.1],
+            "customer_hours_pred": [1500.0, np.nan, 5.0],
+        }
+    )
+    sweep = pd.DataFrame(
+        {
+            "rank": [1, 2, 3],
+            "circuit_id": ["A1", "A2", "B1"],
+            "county_fips": ["1", "1", "2"],
+            "risk": [0.9, 0.5, 0.4],
+            "expected_singles": [0.9, 0.5, 0.4],
+            "distance_mi": [0.0, 0.0, 0.0],
+            "n_customers": [100, 200, 300],
+            "why": ["w1", "w2", "w3"],
+            "work_area": ["1", "1", "2"],
+        }
+    )
+    return county_day, sweep
+
+
+def test_area_summary_ranks_work_areas_by_expected_singles_and_keeps_empty_ones():
+    # Arrange
+    county_day, sweep = _area_inputs()
+    county_day.loc[len(county_day)] = ["4", 0.95, 1.0]  # a work area with no circuit to sweep
+
+    # Act
+    summary = planner.area_summary(county_day, sweep, storm_threshold=0.5)
+
+    # Assert
+    assert list(summary["county_fips"]) == ["1", "2", "4"]
+    assert list(summary["circuits"]) == [2, 1, 0]
+    assert summary["expected_singles"].tolist() == pytest.approx([1.4, 0.4, 0.0])
+
+
+def test_area_table_formats_each_column_with_county_names():
+    # Arrange
+    county_day, sweep = _area_inputs()
+    summary = planner.area_summary(county_day, sweep, storm_threshold=0.5)
+
+    # Act
+    table = planner.area_table(summary, {"1": "Wayne"})
+
+    # Assert
+    assert list(table.columns) == list(planner.AREA_COLUMNS)
+    assert table.loc[0].tolist() == ["Wayne", "70%", "1,500", "2", "1.4"]
+    assert table.loc[1].tolist() == ["2", "90%", "—", "1", "0.4"]
+
+
+def test_sweep_frame_ranks_within_each_work_area_and_names_counties():
+    # Arrange
+    _, sweep = _area_inputs()
+
+    # Act
+    frame = planner.sweep_frame(sweep, {"1": "Wayne", "2": "Oakland"})
+
+    # Assert
+    assert list(frame.columns) == list(planner.EXPORT_COLUMNS)
+    assert list(frame["Work area"]) == ["Wayne", "Wayne", "Oakland"]
+    assert list(frame["Rank"]) == [1, 2, 1]
+    assert list(frame["Customers"]) == [100, 200, 300]
+    assert list(frame["Why"]) == ["w1", "w2", "w3"]
+
+
+def test_sweep_frame_is_empty_with_its_columns_for_no_circuits():
+    # Arrange
+    _, sweep = _area_inputs()
+
+    # Act
+    frame = planner.sweep_frame(sweep.iloc[0:0], {})
+
+    # Assert
+    assert frame.empty
+    assert list(frame.columns) == list(planner.EXPORT_COLUMNS)
+
+
+def test_sweep_table_formats_percentages_and_drops_the_work_area():
+    # Arrange
+    _, sweep = _area_inputs()
+    frame = planner.sweep_frame(sweep, {"1": "Wayne"})
+
+    # Act
+    table = planner.sweep_table(frame)
+
+    # Assert
+    assert list(table.columns) == list(planner.SWEEP_COLUMNS)
+    assert table.loc[0].tolist() == [1, "A1", "Wayne", "100", "90%", "0.90", "0.0", "w1"]
+
+
+# ---------------------------------------------------------------------------
+# planner: backtest lines and settings
+# ---------------------------------------------------------------------------
+
+
+def _daily(model: str = "M5") -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "model": [model, model, "M4"],
+            "date": pd.to_datetime(["2024-12-30", "2025-01-02", "2025-01-02"]),
+            "singles": [10.0, 10.0, 8.0],
+            "captured": [6.0, 6.0, 1.0],
+            "hidden_singles": [4.0, 0.0, 2.0],
+            "hidden_captured": [2.0, 0.0, 1.0],
+        }
+    )
+
+
+def test_backtest_line_reports_coverage_over_the_test_years():
+    # Arrange
+    daily = _daily()
+
+    # Act
+    line = planner.backtest_line(daily, "M5")
+
+    # Assert
+    assert line == (
+        "In 2024–25, sweeps like this (M5 · with AMI) covered 60% of singles "
+        "and 50% of the hidden ones."
+    )
+
+
+def test_backtest_line_handles_one_year_no_hidden_singles_and_no_rows():
+    # Arrange
+    one_year = _daily().iloc[[0, 2]].assign(date=pd.to_datetime(["2024-12-30", "2024-12-31"]))
+    no_hidden = _daily().assign(hidden_singles=0.0)
+    no_singles = _daily().assign(singles=0.0)
+
+    # Act
+    short = planner.backtest_line(one_year, "M4")
+    plain = planner.backtest_line(no_hidden, "M5")
+    nothing = planner.backtest_line(no_singles, "M5")
+    unknown = planner.backtest_line(_daily(), "M5_cov50")
+
+    # Assert
+    assert (
+        short == "In 2024, sweeps like this (M4 · without AMI) covered 13% of singles "
+        "and 50% of the hidden ones."
+    )
+    assert plain == "In 2024–25, sweeps like this (M5 · with AMI) covered 60% of singles."
+    assert nothing == ""
+    assert unknown == ""
+
+
+def test_actual_line_counts_singles_circuits_and_the_ones_on_the_list():
+    # Arrange
+    frame = pd.DataFrame({"circuit_id": ["A", "B", "C"], "n_singles": [2, np.nan, 1]})
+    sweep = pd.DataFrame({"circuit_id": ["A"]})
+
+    # Act
+    line = planner.actual_line(frame, sweep, dt.date(2024, 7, 15))
+
+    # Assert
+    assert line == (
+        "What actually happened on Jul 15, 2024 (synthetic): 3 singles on 2 circuits; "
+        "2 of them were on the sweep list."
+    )
+
+
+def test_settings_helpers_read_the_config(world):
+    # Arrange
+    cfg = common.app_config()
+
+    # Act
+    sweep = planner.sweep_settings()
+    ami_cfg = planner.ami_settings()
+
+    # Assert
+    assert sweep["risk_threshold"] == cfg.get("sweep.risk_threshold")
+    assert sweep["storm_threshold"] == cfg.get("sweep.storm_threshold", sweep["risk_threshold"])
+    assert sweep["cost"] == cfg.get("sweep.default_cost_per_truck_roll")
+    assert ami_cfg["lag_days"] == 2
+    assert ami_cfg["window_days"] == 7
+
+
+def test_circuit_days_and_the_cached_frames_read_the_fixture_world(world):
+    # Arrange
+    day = dt.date(2024, 6, 3)
+    stamp = common.data_stamp()
+
+    # Act
+    days = planner.circuit_days(stamp)
+    circuits = planner.circuit_frame(day, "M5", stamp)
+    county = planner.county_frame(day, stamp)
+    condition = planner.condition_frame(day, stamp)
+    counts = planner.ami_counts_frame(day, 2, 7, stamp)
+
+    # Assert
+    assert days[0] == dt.date(2024, 6, 1) and days[-1] == dt.date(2024, 9, 30)
+    assert len(circuits) == 20 and circuits["risk"].notna().any()
+    assert len(county) == 3
+    assert condition["trim_overdue_yrs"].notna().any()
+    assert list(counts.columns) == ["circuit_id", "ami_sags", "ami_signatures"]
+
+
+# ---------------------------------------------------------------------------
+# planner page
+# ---------------------------------------------------------------------------
+
+CREW_PAGE = "app/sections/crew_plan.py"
+HOME_PAGE = "app/sections/home.py"
+ENTRY = "app/Home.py"
+STORM_DAY = dt.date(2024, 6, 3)  # all three fixture counties reach the storm threshold
+
+
+def _run(path: str, day: dt.date | None = None) -> AppTest:
+    at = AppTest.from_file(str(REPO_ROOT / path), default_timeout=60)
+    if day is not None:
+        at.session_state[common.ISSUE_DAY_KEY] = day
+    return at.run()
+
+
+def _text(at: AppTest) -> str:
+    parts = [m.value for m in at.markdown] + [c.value for c in at.caption]
+    parts += [i.value for i in at.info]
+    return "\n".join(parts)
+
+
+def test_crew_plan_page_shows_work_areas_sweep_lists_and_downloads(world):
+    # Arrange
+    day = STORM_DAY
+
+    # Act
+    at = _run(CREW_PAGE, day)
+
+    # Assert
+    assert not at.exception
+    assert at.title[0].value == "Crew Plan"
+    assert at.date_input(key="issue_crew").value == day
+    text = _text(at)
+    assert "Work areas" in text and "Estimated savings" in text
+    assert (
+        "placeholder, not DTE" in text.replace("PLACEHOLDER", "placeholder")
+        or "placeholder" in text
+    )
+    assert "sweeps like this" in text
+    areas = at.dataframe[0].value
+    assert list(areas.columns) == list(planner.AREA_COLUMNS)
+    assert len(areas) == 3
+    downloads = at.get("download_button")
+    assert len(downloads) >= 2  # one per work area list plus all areas
+    assert any("Download all work areas" in d.proto.label for d in downloads)
+
+
+def test_crew_plan_toggles_the_model_and_ami_coverage(world):
+    # Arrange
+    at = _run(CREW_PAGE, STORM_DAY)
+
+    # Act
+    at.radio(key="crew_model").set_value(planner.MODEL_M4).run()
+    m4 = at.radio(key="crew_coverage").disabled
+    m4_text = _text(at)
+    at.radio(key="crew_model").set_value(planner.MODEL_M5).run()
+    at.radio(key="crew_coverage").set_value("0%").run()
+    zero_text = _text(at)
+    at.radio(key="crew_coverage").set_value("50%").run()
+
+    # Assert
+    assert not at.exception
+    assert m4 is True
+    assert "M4 uses no AMI signals" in m4_text
+    assert "0% AMI coverage uses the same model as M4" in zero_text
+    assert "M5 · 50% AMI" in _text(at)
+
+
+def test_crew_plan_with_a_custom_cost_stops_calling_it_a_placeholder(world):
+    # Arrange
+    at = _run(CREW_PAGE, STORM_DAY)
+    before = _text(at)
+
+    # Act
+    at.number_input(key="crew_cost").set_value(900.0).run()
+    after = _text(at)
+
+    # Assert
+    assert "PLACEHOLDER" in before
+    assert "your cost per truck roll" in after
+    assert "Cost supplied by the user." in after
+
+
+def test_crew_plan_lists_work_areas_with_nothing_to_sweep_and_caps_the_expanders(
+    world, monkeypatch
+):
+    # Arrange
+    monkeypatch.setattr(planner, "MAX_AREA_LISTS", 1)
+    at = _run(CREW_PAGE, STORM_DAY)
+
+    # Act
+    at.slider(key="crew_risk").set_value(1.0).run()
+
+    # Assert
+    assert not at.exception
+    assert "No circuit meets the risk and distance rules" in _text(at)
+    assert "2 more work areas are in the all-areas CSV" in _text(at)
+
+
+def test_crew_plan_says_so_when_no_county_reaches_the_storm_threshold(world_copy):
+    # Arrange
+    path = world_copy / "county_daily.parquet"
+    daily = pd.read_parquet(path)
+    daily["p_day_ahead"] = 0.01
+    daily.to_parquet(path, index=False)
+
+    # Act
+    at = _run(CREW_PAGE, STORM_DAY)
+
+    # Assert
+    assert not at.exception
+    assert "nothing to sweep" in _text(at)
+
+
+def test_crew_plan_why_uses_the_county_gust_forecast_when_the_table_has_it(world_copy):
+    # Arrange
+    path = world_copy / "county_daily.parquet"
+    daily = pd.read_parquet(path)
+    daily["fc1_gust_max_mph"] = 52.0
+    daily.to_parquet(path, index=False)
+
+    # Act
+    at = _run(CREW_PAGE, STORM_DAY)
+
+    # Assert
+    assert not at.exception
+    csv = at.get("download_button")[-1].proto
+    assert csv.label.startswith("Download all")
+    tables = [d.value for d in at.dataframe]
+    assert any("52 mph gusts forecast" in " ".join(t["Why"]) for t in tables if "Why" in t)
+
+
+def test_crew_plan_without_circuit_risk_or_sweep_table_degrades(world_copy):
+    # Arrange
+    (world_copy / "sweep_daily.parquet").unlink()
+
+    # Act
+    at = _run(CREW_PAGE, STORM_DAY)
+    (world_copy / "circuit_risk.parquet").unlink()
+    st.cache_data.clear()
+    no_risk = _run(CREW_PAGE)
+
+    # Assert
+    assert not at.exception
+    assert "Sweep backtest not available yet." in _text(at)
+    assert not no_risk.exception
+    assert "Circuit risk not available yet." in _text(no_risk)
+
+
+def test_crew_plan_without_app_data_shows_the_notice(monkeypatch, tmp_path):
+    # Arrange
+    monkeypatch.setenv(ui_data.APP_DIR_ENV, str(tmp_path))
+
+    # Act
+    at = _run(CREW_PAGE)
+
+    # Assert
+    assert not at.exception
+    assert common.NO_DATA_MESSAGE in _text(at)
+
+
+# ---------------------------------------------------------------------------
+# home (Tomorrow)
+# ---------------------------------------------------------------------------
+
+
+def test_real_vs_synthetic_table_has_both_layers():
+    # Arrange
+    layers = ("Real", "Synthetic")
+
+    # Act
+    table = home.real_vs_synthetic_table()
+
+    # Assert
+    assert table.startswith("| Layer | Data | Used for |")
+    assert all(f"| {layer} |" in table for layer in layers)
+
+
+def test_page_links_cover_every_page_but_the_default_with_section_paths():
+    # Arrange
+    others = [spec for spec in common.PAGES if not spec.default]
+
+    # Act
+    links = home.page_links()
+
+    # Assert
+    assert [title for _, title, _, _ in links] == [spec.title for spec in others]
+    assert all(path.startswith("sections/") and path.endswith(".py") for path, *_ in links)
+
+
+def test_day_kpis_count_counties_expected_singles_sweep_and_alerts():
+    # Arrange
+    county_day = pd.DataFrame({"county_fips": ["1", "2", "3"], "p_day_ahead": [0.8, 0.2, np.nan]})
+    alerts = pd.DataFrame({"circuit_id": ["A2", "B1"], "severity": ["high", "medium"]})
+
+    # Act
+    kpis = home.day_kpis(
+        county_day,
+        _geo_frame(),
+        _geo_circuits(),
+        alerts,
+        storm_threshold=0.5,
+        risk_threshold=0.45,
+        radius_miles=5.0,
+    )
+
+    # Assert: county 1 is the only work area; A1 and A2 clear 45% (B1 is 40%)
+    assert kpis == {
+        "counties": 1.0,
+        "expected_singles": pytest.approx(2.6),
+        "sweep": 2.0,
+        "alerts": 2.0,
+    }
+
+
+def test_kpi_deltas_and_their_text():
+    # Arrange
+    today = {"counties": 3.0, "expected_singles": 2.5, "sweep": 10.0, "alerts": 1.0}
+    before = {"counties": 1.0, "expected_singles": 2.75, "sweep": 10.0, "alerts": 0.0}
+
+    # Act
+    deltas = home.kpi_deltas(today, before)
+    nothing = home.kpi_deltas(today, None)
+
+    # Assert
+    assert deltas == {"counties": 2.0, "expected_singles": -0.25, "sweep": 0.0, "alerts": 1.0}
+    assert [home.delta_text(k, deltas[k]) for k in home.KPI_KEYS] == ["+2", "-0.3", "0", "+1"]
+    assert all(v is None for v in nothing.values())
+    assert home.delta_text("counties", None) is None
+
+
+def test_top_circuits_ranks_by_risk_and_explains_each_one():
+    # Arrange
+    rows, condition, county_day, counts = _context_inputs()
+    frame = rows.assign(risk=[0.3, 0.6])
+    frame = pd.concat([frame, frame.iloc[[0]].assign(circuit_id="C3", risk=np.nan)])
+    condition = pd.concat([condition, condition.iloc[[0]].assign(circuit_id="C3")])
+
+    # Act
+    top = home.top_circuits(frame, condition, county_day, counts, {"26125": "Oakland"}, 7, n=2)
+
+    # Assert
+    assert list(top.columns) == list(home.TOP_COLUMNS)
+    assert list(top["Circuit"]) == ["C2", "C1"]
+    assert list(top["County"]) == ["Oakland", "26163"]
+    assert list(top["Risk"]) == ["60%", "30%"]
+    assert top.loc[1, "Why"].startswith("trim 1.8 yrs overdue")
+
+
+def test_home_page_shows_the_kpis_changes_top_ten_and_links(world):
+    # Arrange
+    day = STORM_DAY
+
+    # Act
+    at = _run(ENTRY, day)
+
+    # Assert
+    assert not at.exception
+    text = _text(at)
+    labels = [m.label for m in at.metric]
+    assert labels == [
+        "Counties at elevated risk",
+        "Expected singles",
+        "Circuits to sweep",
+        "AMI alerts",
+    ]
+    assert all(m.delta for m in at.metric)
+    assert "Counties at elevated risk" in text and "AMI alerts" in text
+    assert "Compared with the Jun 02 outlook" in text
+    assert "What is real" in text
+    top = at.dataframe[0].value
+    assert list(top.columns) == list(home.TOP_COLUMNS)
+    assert len(top) == home.TOP_N
+    assert len(at.get("page_link")) == len(common.PAGES) - 1
+
+
+def test_home_page_on_the_first_day_has_nothing_to_compare_with(world):
+    # Arrange
+    first = dt.date(2024, 6, 1)
+
+    # Act
+    at = _run(ENTRY, first)
+
+    # Assert
+    assert not at.exception
+    assert not any(m.delta for m in at.metric)
+    assert "so there is nothing to compare with" in _text(at)
+
+
+def test_home_page_falls_back_to_plain_text_outside_the_navigation_bar(world):
+    # Arrange
+    day = STORM_DAY
+
+    # Act
+    at = _run(HOME_PAGE, day)
+
+    # Assert
+    assert not at.exception
+    assert at.get("page_link") == []
+    assert "**Crew Plan**: " in _text(at)
+
+
+def test_home_page_without_data_or_circuit_risk_degrades(world_copy):
+    # Arrange
+    (world_copy / "circuit_risk.parquet").unlink()
+
+    # Act
+    no_risk = _run(HOME_PAGE)
+    (world_copy / "county_daily.parquet").unlink()
+    st.cache_data.clear()
+    no_data = _run(HOME_PAGE)
+
+    # Assert
+    assert not no_risk.exception
+    assert "Circuit risk not available yet." in _text(no_risk)
+    assert not no_data.exception
+    assert common.NO_DATA_MESSAGE in _text(no_data)
+
+
+def test_max_frames_reads_the_setting():
+    # Arrange
+    configured = common.app_config().get("app.max_frames")
+
+    # Act
+    frames = common.max_frames()
+
+    # Assert
+    assert frames == int(configured)

@@ -1,6 +1,9 @@
-# Synthetic generator settings for the offline end-to-end test world: the same coefficients as
-# config/synthetic.yaml, a short date range (the world's weather spans 1 June to 10 July of 2021 to
-# 2023) and 20 circuits in total (Wayne 11, Oakland 6, Washtenaw 3 at 1,800 customers each).
+# Synthetic generator settings for the offline end-to-end test world (tests/integration/
+# test_pipeline_e2e.py). The repo's config/synthetic.yaml with the world's overrides: a short
+# date range (the weather spans 1 June to 10 July of 2021 to 2023), a short condition burn-in,
+# 20 circuits in total (Wayne 11, Oakland 6, Washtenaw 3 at 1,800 customers each) and a few
+# cheaper calibration and detection settings. Derived from config/synthetic.yaml; keep the two in
+# step when a coefficient changes.
 
 seed: 20240601
 start_date: "2021-05-25"
@@ -13,16 +16,67 @@ circuits:
   rural_density_per_sqmi: 300 # tract population density below this counts as rural
   length_mi_lognormal: {urban: {mean: 1.6, sigma: 0.45}, rural: {mean: 2.6, sigma: 0.5}}
   pct_overhead_beta: {urban: {a: 3.0, b: 3.0}, rural: {a: 8.0, b: 2.0}}
-  tree_canopy_beta: {urban: {a: 2.0, b: 5.0}, rural: {a: 4.0, b: 3.0}}
-  pole_age_years: [5, 70]
-  years_since_trim: [0, 6]
+  tree_canopy_beta: {urban: {a: 2.0, b: 5.0}, rural: {a: 4.0, b: 3.0}} # fallback when REAL canopy is missing
   voltage_kv_choices: [4.8, 13.2]
   voltage_kv_probs: [0.3, 0.7]
-  ami_coverage: 0.85 # a few circuits without AMI
+  ami_coverage: 0.85 # world: a few circuits without AMI
+  canopy_year: 2018 # REAL NLCD canopy vintage sampled at circuit points (known before 2019)
+
+# Time-varying circuit condition (SYNTHETIC records; canopy is REAL NLCD where available).
+# Every value cites docs/circuit_condition_research.md: [R] = sourced there, [D] = derived from
+# sourced numbers, [A] = ASSUMPTION.
+condition:
+  burn_in_start: "2016-01-01" # world: short burn-in (repo: 2008); trims and replacements start here
+  trim:
+    target_cycle_years: 5 # [R] DTE 2023 DGP / 2026 DSP: 5-year overhead distribution cycle
+    # Share of overhead miles trimmed per year. [D] 2019+: ~25,000 of 28,600 mi in 2019-2023
+    # (2023 DGP p.14) = 0.175/yr. [A] before ETTP (2016) an effective cycle of ~9 years.
+    capacity_share_by_year:
+      - {from_year: 2008, share: 0.11}
+      - {from_year: 2016, share: 0.14} # [R] ETTP launched 2016
+      - {from_year: 2019, share: 0.175} # [R] surge program 2019-2025
+    initial_last_trim_years: [0.0, 12.0] # [A] age of the last trim on the burn-in start
+    priority_noise_sd: 0.35 # [A] planners do not trim strictly by age
+    min_years_between_trims: 2.0 # [A]
+    month_weights: [0.7, 0.7, 0.9, 1.0, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.0, 0.8] # [A]
+    hotspot_daily_prob: 0.0002 # [A] reactive hot-spot trims
+    hotspot_overdue_yrs: 6.0
+    hotspot_not_overdue_factor: 0.25
+    hotspot_reset_fraction: 0.6
+  vegetation:
+    # Logistic encroachment in growing-season years since trim. [D] fitted to DTE 2023 DGP
+    # Exhibit 7.2.1.1 (trimmed/control tree-outage ratio 0.54, 0.55, 0.68, 0.77 in years 1-4) and
+    # Pan 2021 (+12%/yr); the parameter values themselves are [A].
+    logistic_midpoint_yrs: 4.0
+    logistic_slope: 1.2
+    residual_after_trim: 0.03 # [R] Guggenmoos: grow-ins 0-2% of tree outages in funded programs
+    growth_factor_sd: 0.30 # [A] species and site differences (hidden)
+    growth_season: {start_doy: 120, peak_doy: 175, end_doy: 270} # [A] May-Sept, peak late June
+    canopy_floor: 0.05 # [A]
+    canopy_ref: 0.30 # [A] ~ mean NLCD canopy of the territory
+  equipment:
+    earliest_install_year: 1920 # [R] many 4.8 kV circuits installed 1920-1965 (2026 DSP p.21)
+    frailty_sd: 0.4 # [A]
+    assets:
+      # Weibull hazard h(t) = (beta/eta)(t/eta)^(beta-1) per unit-year (docs: equipment section).
+      pole: {per_oh_mile: 32, beta: 4.0, eta: 60, renewal_years_mean: 3, development_lead_years: 20, replacement_eta: 200} # [D] 32/mi (2023 DGP); beta/eta fit to Osmose 1999 reject curves; ages tuned to [R] avg 48 yrs, 49% over 50 via [A] renewal_years_mean, development_lead_years (poles predate housing) and replacement_eta (pre-2008 pole replacement slower than the failure Weibull)
+      transformer: {customers_per_unit: 5, beta: 1.4, eta: 160, renewal_years_mean: 20} # [D] 4.9 cust/xfmr (2023 DGP); beta from EPRI 1001873 aging multiple; eta gives ~0.4%/yr at 25 yrs
+      cutout: {per_transformer: 1.5, beta: 1.1, eta: 120, renewal_years_mean: 20} # [D] 668k cutouts / 452k xfmrs; beta ~1 (EPRI)
+      arrester: {per_transformer: 1.0, beta: 2.0, eta: 28, renewal_years_mean: 20, mov_since_year: 1990} # [A] eta; beta from EPRI; onset Darveniza 1996
+      conductor: {segments_per_oh_mile: 10, beta: 1.3, eta: 90, renewal_years_mean: 25, covered_share: 0.05} # [A] eta; beta from EPRI; DTE small wire avg age 70+ [R]
+    porcelain_share_by_era: # [D] DTE had 59,000 S&C porcelain of ~668,000 cutouts in 2018 (2021 DGP p.188)
+      - {before_year: 1990, share: 0.18} # [A] tuned on the real ACS tracts: 8.8% porcelain in mid-2018 [D 59k of 668k]
+      - {before_year: 2005, share: 0.06}
+      - {before_year: 9999, share: 0.0}
+    subtype_hazard_mult: {porcelain: 3.0, polymer: 1.0, sic: 2.0, mov: 1.0, bare: 1.0, covered: 0.7} # [A] porcelain/sic; covered 0.7 [D] Eversource laterals 1.67 vs 2.47
+    inspection_cycle_years: 10 # [R] 10-year pole inspection cycle (2026 DSP p.20)
+    reject_rate_points: {50: 0.10, 75: 0.30} # [R] inspection failure rate by age (2026 DSP p.22)
+    replace_lag_days: [30, 365] # [A]
+    porcelain_cutout_program: {start_year: 2018, end_year: 2021, share_replaced: 0.81} # [R] 59,000 -> 11,000
   health:
-    sd: 1.0
-    pole_age_coef: -0.02 # per year above the 37.5-year midpoint
-    trim_coef: -0.15 # per year since trim
+    static_sd: 0.5 # [A] unexplained circuit-to-circuit differences
+    veg_coef: 1.0 # [A] health falls with encroachment
+    equip_coef: 1.0 # [A] health falls with log(equipment hazard / median)
 
 singles:
   b_gust: 0.55
@@ -31,9 +85,15 @@ singles:
   b_ice: 0.90
   b_leaf: 0.60
   b_exp: 0.35
-  b_health: -0.30
-  b_incip: 1.40
+  b_health: -0.30 # on the STATIC part of hidden health only; vegetation and equipment have own terms
+  # Circuit condition terms (docs/circuit_condition_research.md, section "From evidence to coefficients"):
+  b_veg: 0.50 # [D] x1.65 at full encroachment: trees ~22% of DTE outage events (2021 DGP), tree outages ~2.9x at 8 yrs since trim, concentrated in small outages
+  b_veg_wind: 0.25 # [A] extra log-rate per SD of gust x encroachment x leaf-on (no published slope)
+  b_equip: 0.25 # [D] elasticity of the rate to equipment hazard: equipment ~21% of DTE outage events
+  b_incip: 3.00 # at full strength an incipient fault multiplies the single rate by e^3 (about 20x)
+  incipient_ramp_days: 3 # the boost grows from none on day 1 to full on day 4
   noise_sd: 0.3
+  max_daily_rate: 30 # cap on the expected singles of one circuit in one day
   storm_hour_weight: 4.0 # relative weight of hours with gusts >= 40 mph when sampling start time
   customers_affected: {min: 1, max: 25, geometric_p: 0.35}
   calibration_tolerance: 0.10
@@ -41,10 +101,10 @@ singles:
 
 ami:
   incipient:
-    base_daily_prob: 0.004 # higher than the real config: only 20 circuits
+    base_daily_prob: 0.010 # ~29% of singles fall in an episode, ~17% after a visible signature
     health_coef: -0.6 # log-odds change per unit of health (worse health -> higher prob)
     duration_days: [3, 21]
-  detectable_fraction: 0.70
+  detectable_fraction: 0.70 # world: more detectable signatures for 20 circuits; repo [D] PG&E flags 18-32% of pre-failure samples, ComEd TPR <60%; was 0.70 (unsourced)
   baseline:
     momentary_rate: 0.05
     sag_rate: 0.10
@@ -59,7 +119,7 @@ ami:
     signature_rate: 0.9
   false_alarm_rate: 0.01
   voltage_std_noise_pu: 0.002
-  pct_meters_reporting: {mean: 0.985, sd: 0.01}
+  pct_meters_reporting: {mean: 0.985, sd: 0.01} # [R] DTE read success ~99.5% (DOE 2012 case study)
   stuck_run_days: [2, 5]
   missing_meter_day_rate: 0.02
   stuck_reading_rate: 0.005

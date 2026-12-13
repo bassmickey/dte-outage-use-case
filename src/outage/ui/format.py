@@ -186,3 +186,11 @@ def style_figure(fig: go.Figure, *, height: int | None = None, legend: bool = Tr
     fig.update_xaxes(**axis_style)
     fig.update_yaxes(**axis_style)
     return fig
+
+
+def fmt_delta(x: float | None, digits: int = 0) -> str:
+    """Signed change for a metric delta: 2 becomes "+2", -1.25 with one digit "-1.3", 0 "0"."""
+    if is_missing(x):
+        return MISSING
+    text = _round_str(x, digits)
+    return text if text.startswith("-") or float(text.replace(",", "")) == 0 else "+" + text

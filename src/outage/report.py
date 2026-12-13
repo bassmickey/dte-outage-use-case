@@ -1,7 +1,7 @@
 """Model performance report: writes ``docs/MODEL_PERFORMANCE.md`` from the metric files.
 
 Reads the JSON the training steps leave in ``models/`` and renders one markdown page:
-county models M1 and M2 (real data), tail length M3 (real data), circuit models M4 and M5
+county models M1 and M2 (real data), tail length M3 (real data), the five circuit models
 (SYNTHETIC), the sweep backtest (SYNTHETIC) and the synthetic calibration (SYNTHETIC).
 
 Every input is optional. A missing file or key never stops the run: the affected section says
@@ -9,8 +9,9 @@ which step to run, and a missing number shows as an en dash. Inputs, all in ``cf
 
 * ``county_metrics.json``: M1 and M2 blocks, skill retained, row counts, test years.
 * ``tail_metrics.json``: M3. When absent, the ``m3`` block of ``county_metrics.json`` is used.
-* ``circuit_metrics.json``: ``models`` (M4, M5, ...), ``ami_uplift`` and optional
-  ``condition_uplift``, ``generator_ceiling`` and ``sweep`` blocks.
+* ``circuit_metrics.json``: ``models`` (M4_base, M4, M5_base, M5, M5_cov50), ``ami_uplift``,
+  ``condition_uplift``, ``generator_ceiling`` (None when the hidden rates are missing) and an
+  optional ``sweep`` block. Keys added after an earlier run show as "Not available" dashes.
 * ``sweep_backtest.json``: the sweep, used when the circuit file has no ``sweep`` block.
 * ``synthetic_calibration.json``: tolerance check of the synthetic county totals.
 
@@ -71,11 +72,28 @@ TAIL_ROWS = (
     ("Overall median", ("baselines", "overall_median")),
 )
 CIRCUIT_ORDER = ("M4_base", "M4", "M5_base", "M5", "M5_cov50")
-CIRCUIT_LABELS = {"M4": "M4 · without AMI", "M5": "M5 · with AMI", "M5_cov50": "M5 · 50% AMI"}
-UPLIFT_BLOCKS = (
-    ("ami_uplift", "AMI uplift (illustrative)"),
-    ("condition_uplift", "Condition uplift"),
-    ("generator_ceiling", "Generator ceiling"),
+CIRCUIT_LABELS = {
+    "M4_base": "M4 base · no AMI, no condition",
+    "M4": "M4 · no AMI, condition",
+    "M5_base": "M5 base · AMI, no condition",
+    "M5": "M5 · AMI and condition",
+    "M5_cov50": "M5 · 50% AMI and condition",
+}
+# (key in condition_uplift[pair], row label). Capture keys follow the top-k keys of the model.
+CONDITION_ROWS = (
+    ("pr_auc_delta", "PR-AUC"),
+    ("roc_auc_delta", "ROC-AUC"),
+    ("brier_delta", "Brier (lower is better)"),
+    *(
+        (f"{prefix}top_{pct}pct_delta", f"Top-{pct}% capture{suffix}")
+        for prefix, suffix in (("capture_", " (all singles)"), ("capture_hidden_", " (hidden)"))
+        for pct in (1, 5, 10)
+    ),
+)
+CONDITION_PAIRS = (("M4_vs_M4_base", "M4 − M4 base"), ("M5_vs_M5_base", "M5 − M5 base"))
+CEILING_ROWS = (
+    ("observed", "Observed weather"),
+    ("dayahead", "Day-ahead forecast weather"),
 )
 
 
@@ -373,9 +391,110 @@ def _tail_section(tail: Any) -> list[str]:
     return lines
 
 
+def _signed(value: Any) -> str:
+    """A change with an explicit sign, such as +0.012, or the dash."""
+    return f"{float(value):+,.3f}" if _is_number(value) else MISSING
+
+
+def _score_tables(models: Mapping[str, Any], names: list[str]) -> list[str]:
+    """Scores (with top-5% capture) and the full top-k capture table, one row per model."""
+    score_rows, capture_rows = [], []
+    for name in names:
+        block = _as_map(models[name])
+        label = CIRCUIT_LABELS.get(name, name)
+        overall = _as_map(block.get("capture"))
+        hidden = _as_map(block.get("capture_hidden"))
+        score_rows.append(
+            [
+                label,
+                _count(block.get("n_test_rows")),
+                _score(block.get("pr_auc")),
+                _score(block.get("roc_auc")),
+                _score(block.get("brier")),
+                _score(block.get("base_rate")),
+                _score(overall.get("top_5pct")),
+            ]
+        )
+        capture_rows.append(
+            [
+                label,
+                *(_score(overall.get(f"top_{pct}pct")) for pct in (1, 5, 10)),
+                *(_score(hidden.get(f"top_{pct}pct")) for pct in (1, 5, 10)),
+            ]
+        )
+    lines = ["### Scores", ""]
+    lines += _table(
+        ["Model", "Test rows", "PR-AUC", "ROC-AUC", "Brier", "Base rate", "Top-5% capture"],
+        score_rows,
+    )
+    lines += [
+        "",
+        "### Top-k capture",
+        "",
+        "Share of all singles caught by sweeping the top 1%, 5% or 10% of circuits, ranked "
+        "each day.",
+        "",
+    ]
+    lines += _table(
+        [
+            "Model",
+            "All: top 1%",
+            "All: top 5%",
+            "All: top 10%",
+            "Hidden: top 1%",
+            "Hidden: top 5%",
+            "Hidden: top 10%",
+        ],
+        capture_rows,
+    )
+    return lines
+
+
+def _condition_section(circuit: Mapping[str, Any]) -> list[str]:
+    """Condition uplift: the model with condition minus the same model without it."""
+    lines = [
+        "**Condition uplift** (SYNTHETIC)",
+        "",
+        "Each column is the model with condition features minus the same model without them, "
+        "on the test period. A Brier change below zero means the condition features lower the "
+        "error. Capture changes are in percentage points of all singles or hidden singles.",
+        "",
+    ]
+    block = _dig(circuit, "condition_uplift")
+    if not isinstance(block, Mapping) or not block:
+        return [*lines, _unavailable("train-circuit")]
+    rows = [
+        [label, *(_signed(_dig(block, pair, key)) for pair, _ in CONDITION_PAIRS)]
+        for key, label in CONDITION_ROWS
+    ]
+    headers = ["Change", *(label for _, label in CONDITION_PAIRS)]
+    return [*lines, *_table(headers, rows)]
+
+
+def _ceiling_section(circuit: Mapping[str, Any]) -> list[str]:
+    """Generator ceiling: the generator's expected singles scored on the test rows."""
+    lines = ["**Generator ceiling** (evaluation only, SYNTHETIC)", ""]
+    block = _dig(circuit, "generator_ceiling")
+    if not isinstance(block, Mapping):
+        return [*lines, _unavailable("synth")]
+    rows = [
+        [label, _score(_dig(block, key, "pr_auc")), _score(_dig(block, key, "roc_auc"))]
+        for key, label in CEILING_ROWS
+    ]
+    lines += _table(["Expected rate", "PR-AUC", "ROC-AUC"], rows)
+    lines += [
+        "",
+        f"Scored on {_count(block.get('n_rows'))} test circuit-days with base rate "
+        f"{_score(block.get('base_rate'))}. The ceiling uses the hidden condition and incipient "
+        "state that no model sees, so the gap between M4 or M5 and these rows is what unobserved "
+        "condition still costs in this synthetic world, not a target to chase.",
+    ]
+    return lines
+
+
 def _circuit_section(circuit: Mapping[str, Any] | None) -> list[str]:
     lines = [
-        "## Circuit models M4 and M5 (SYNTHETIC)",
+        "## Circuit models (SYNTHETIC)",
         "",
         "Circuit, single-outage and AMI data are synthetic, generated from real weather and "
         "calibrated to real county totals.",
@@ -385,63 +504,29 @@ def _circuit_section(circuit: Mapping[str, Any] | None) -> list[str]:
         return [*lines, _unavailable("train-circuit")]
     models = _as_map(circuit.get("models"))
     names = _model_order(models)
-    if not names:
-        lines.append("No circuit model blocks in circuit_metrics.json.")
-    score_rows, capture_rows = [], []
-    for name in names:
-        block = _as_map(models[name])
-        label = CIRCUIT_LABELS.get(name, name)
-        score_rows.append(
-            [
-                label,
-                _count(block.get("n_test_rows")),
-                _score(block.get("pr_auc")),
-                _score(block.get("roc_auc")),
-                _score(block.get("brier")),
-                _score(block.get("base_rate")),
-            ]
-        )
-        overall = _as_map(block.get("capture"))
-        hidden = _as_map(block.get("capture_hidden"))
-        capture_rows.append(
-            [
-                label,
-                *(_score(overall.get(f"top_{pct}pct")) for pct in (1, 5, 10)),
-                *(_score(hidden.get(f"top_{pct}pct")) for pct in (1, 5, 10)),
-            ]
-        )
     if names:
-        lines += ["### Scores", ""]
-        lines += _table(
-            ["Model", "Test rows", "PR-AUC", "ROC-AUC", "Brier", "Base rate"], score_rows
-        )
-        lines += [
-            "",
-            "### Top-k capture",
-            "",
-            "Share of all singles caught by sweeping the top 1%, 5% or 10% of circuits, ranked "
-            "each day.",
-            "",
-        ]
-        lines += _table(
-            [
-                "Model",
-                "All: top 1%",
-                "All: top 5%",
-                "All: top 10%",
-                "Hidden: top 1%",
-                "Hidden: top 5%",
-                "Hidden: top 10%",
-            ],
-            capture_rows,
-        )
-    lines += ["", "### Uplift", "", AMI_UPLIFT_CAVEAT, ""]
-    uplift = []
-    for key, title in UPLIFT_BLOCKS:
-        block = _dig(circuit, key)
-        if isinstance(block, Mapping) and block:
-            uplift += [f"**{title}**", "", *_block_table(block), ""]
-    lines += uplift or ["No uplift blocks in circuit_metrics.json.", ""]
+        lines += _score_tables(models, names)
+    else:
+        lines.append("No circuit model blocks in circuit_metrics.json.")
+    ami = _dig(circuit, "ami_uplift")
+    ami_lines = (
+        _block_table(ami) if isinstance(ami, Mapping) and ami else [_unavailable("train-circuit")]
+    )
+    lines += [
+        "",
+        "### Uplift",
+        "",
+        AMI_UPLIFT_CAVEAT,
+        "",
+        "**AMI uplift (illustrative)**",
+        "",
+        *ami_lines,
+        "",
+        *_condition_section(circuit),
+        "",
+        *_ceiling_section(circuit),
+        "",
+    ]
     notes = circuit.get("notes")
     if isinstance(notes, str):
         lines.append(f"Notes from the metrics file: {notes}.")

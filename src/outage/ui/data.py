@@ -208,6 +208,74 @@ def circuit_day(date: Any, model: str) -> pd.DataFrame:
     return circuits.merge(picked, on="circuit_id", how="left").reset_index(drop=True)
 
 
+def condition_asof(date: Any) -> pd.DataFrame:
+    """Every circuit with its latest monthly condition snapshot dated on or before ``date``.
+
+    Condition changes slowly, so the app keeps one snapshot per month (``app_condition``).
+    A circuit with no snapshot by then keeps NaN in the condition columns; ``condition_date``
+    says which snapshot each row comes from.
+    """
+    day = _naive_date(date)
+    circuits = load_table("app_circuits")
+    snaps = load_table("app_condition")
+    snaps = snaps.loc[snaps["date"] <= day].sort_values("date")
+    latest = snaps.drop_duplicates("circuit_id", keep="last").rename(
+        columns={"date": "condition_date"}
+    )
+    return circuits.merge(latest, on="circuit_id", how="left").reset_index(drop=True)
+
+
+def ami_alerts(
+    date: Any,
+    *,
+    lag_days: int = 2,
+    window_days: int = 7,
+    high_signatures: int = 3,
+    medium_signatures: int = 1,
+    sag_quantile: float = 0.95,
+) -> pd.DataFrame:
+    """AMI precursor alerts for forecast day ``date`` from meter data ending ``lag_days`` before.
+
+    For each AMI circuit, sums incipient-fault signatures, sags and momentaries over the
+    ``window_days`` days ending on D - ``lag_days``. Severity: "high" with at least
+    ``high_signatures`` signatures; "medium" with at least ``medium_signatures``, or with sags
+    above the ``sag_quantile`` of that window across circuits (and at least one sag). Circuits
+    without an alert are dropped. Sorted by severity, then signatures and sags (descending).
+    """
+    end = _naive_date(date) - pd.Timedelta(days=lag_days)
+    start = end - pd.Timedelta(days=window_days - 1)
+    ami = load_table("app_ami")
+    window = ami.loc[(ami["date"] >= start) & (ami["date"] <= end)]
+    sums = (
+        window.groupby("circuit_id")[["incipient_signature_count", "sag_count", "momentary_count"]]
+        .sum(min_count=1)
+        .fillna(0.0)
+        .rename(
+            columns={
+                "incipient_signature_count": "signatures",
+                "sag_count": "sags",
+                "momentary_count": "momentaries",
+            }
+        )
+        .reset_index()
+    )
+    if sums.empty:
+        return sums.assign(severity=pd.Series(dtype="object"), window_end=end)
+    sag_cut = max(float(sums["sags"].quantile(sag_quantile)), 0.0)
+    high = sums["signatures"] >= high_signatures
+    medium = (sums["signatures"] >= medium_signatures) | (
+        (sums["sags"] > sag_cut) & (sums["sags"] >= 1)
+    )
+    sums["severity"] = np.where(high, "high", np.where(medium, "medium", ""))
+    sums["window_end"] = end
+    alerts = sums.loc[sums["severity"] != ""].copy()
+    alerts["_rank"] = alerts["severity"].map({"high": 0, "medium": 1})
+    alerts = alerts.sort_values(
+        ["_rank", "signatures", "sags", "circuit_id"], ascending=[True, False, False, True]
+    )
+    return alerts.drop(columns="_rank").reset_index(drop=True)
+
+
 def ami_window(circuit_id: str, end_date: Any, days: int = 30) -> pd.DataFrame:
     """AMI rows for one circuit over the ``days`` days that end on ``end_date`` (inclusive)."""
     end = _naive_date(end_date)

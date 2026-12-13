@@ -39,6 +39,7 @@ network:
     - https://www2.census.gov/geo/docs/reference/cenpop2020/county/CenPop2020_Mean_CO.txt
     - https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/
     - https://mesonet.agron.iastate.edu/geojson/network/MI_ASOS.geojson
+    - https://www.mrlc.gov/geoserver/wcs?service=WCS&version=1.0.0&request=GetCapabilities
 
 eaglei:
   figshare_article_id: 24237376
@@ -70,6 +71,26 @@ census:
   county_centers_url: https://www2.census.gov/geo/docs/reference/cenpop2020/county/CenPop2020_Mean_CO.txt
   tract_centers_url: https://www2.census.gov/geo/docs/reference/cenpop2020/tract/CenPop2020_Mean_TR26.txt
   simplify_tolerance_deg: 0.005
+
+condition_data:
+  # REAL inputs that describe circuit condition near the (synthetic) circuit locations.
+  canopy:
+    # NLCD Tree Canopy Cover (USFS, public domain), annual 30 m product served by MRLC GeoServer.
+    # WCS 1.0.0 GetCoverage in EPSG:3857 on the coverage's native grid; values 0-100 percent.
+    wcs_url: https://www.mrlc.gov/geoserver/wcs
+    coverage: "mrlc_NLCD-Tree-Canopy_conus_year_data:NLCD-Tree-Canopy_conus_year_data"
+    years: [2018] # one pre-test vintage; circuits use synthetic.yaml circuits.canopy_year
+    grid_origin_x: -14246358.770233693 # native grid upper-left corner, EPSG:3857 metres
+    grid_origin_y: 6737028.617490236
+    pixel_m: 37.997357487175904
+    tile_px: 512
+    nodata_values: [254, 255]
+    sleep_s: 0.5
+    sample_radius_m: 400 # mean canopy within this radius of a circuit point
+  acs:
+    # ACS 5-year table B25034 "Year Structure Built", table-based summary file (no API key).
+    url: https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-b25034.dat
+    vintage: 2019-2023 ACS 5-year
 
 storm_events:
   base_url: https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/
@@ -170,3 +191,9 @@ app:
   max_frames: 168
   top_events: 20
   planner_max_swept: 150 # the planner opens on the day its M5 sweep catches most within this many circuits
+  ami_alerts: # AMI Alerts page and Tomorrow's alert count; meter data ends at D-2 (no look-ahead)
+    lag_days: 2
+    window_days: 7
+    high_signatures: 3 # incipient-fault signatures in the window for a "high" alert
+    medium_signatures: 1
+    sag_quantile: 0.95 # or sags in the window above this quantile of that day's AMI circuits

@@ -13,9 +13,38 @@
 | 7 | App | done |
 | 8 | Polish | done |
 
-**Next step:** none required. Optional: widen the synthetic AMI lead time (features through
-D−1 morning) if a later version wants a larger, still illustrative, AMI uplift; trim the M3
-scatter axis, which outliers up to 500 h stretch.
+## Phase 2: circuit condition, planner UI (branch `claude/friendly-dirac-xowuq3`)
+
+| # | Milestone | Status |
+|---|---|---|
+| P0 | Rebuild data in a fresh container (census, Storm Events, EAGLE-I 2018–2025, weather) | done except weather (ASOS/NBS running) |
+| P1 | Research: `docs/circuit_condition_research.md` (+ `docs/research/`) | done |
+| P2 | R² in regression metrics; `perf-report` writes `docs/MODEL_PERFORMANCE.md` | done |
+| P3 | Real condition data: NLCD canopy (MRLC WCS), ACS year built (summary file) | done |
+| P4 | Time-varying synthetic condition layer, wired into singles and AMI | code done; calibration waits for weather |
+| P5 | Condition features, five-model ablation, generator ceiling | features done; models in progress |
+| P6 | Planner UI (Tomorrow, Crew Plan, Circuit Condition, AMI Alerts), top navigation | in progress |
+| P7 | Docs, CI, fast-forward `main` | pending |
+
+**Next step:** finish P5/P6 code, then run `build-targets → train-county → synth → train-circuit
+→ perf-report → app-data` in the background once the weather download completes.
+
+### Data sources per circuit field (Phase 2)
+
+| Field | Source | Status | Why |
+|---|---|---|---|
+| `tree_canopy_pct` | NLCD Tree Canopy Cover 2018 (USFS/MRLC WCS, public domain), mean within 400 m of the circuit point | REAL (1,153 of 1,155 circuits; 2 over water use the synthetic draw) | Free, keyless, 30 m; one pre-test vintage so it is known for every forecast day |
+| equipment install era | ACS 2019–2023 5-year B25034 "year structure built", census tract of the circuit point (summary file, no key) | REAL proxy | Housing age tracks when the local grid was built; the API now needs a key, the summary file does not |
+| circuit location, tract | Census tracts (population-weighted placement + jitter) | REAL inputs, SYNTHETIC placement | No public DTE circuit map |
+| customers per circuit, length, % overhead, voltage, AMI flag | Drawn per county (1,800 customers per circuit; real DTE ≈ 700) | SYNTHETIC | Not public per circuit; larger circuits keep run time down |
+| trim cycle, capacity, backlog | DTE published program figures (5-yr target cycle, miles per year 2008–2023) in `synthetic.yaml` | REAL aggregates → SYNTHETIC per-circuit schedule | DTE publishes totals, not per-circuit trim dates |
+| trim dates, vegetation regrowth | `outage.synthetic.condition` (logistic regrowth, growing season, canopy-scaled) | SYNTHETIC | Shape from literature (see research doc); per-circuit growth factor hidden |
+| poles, transformers, cutouts, arresters, conductor; ages; replacements | `outage.synthetic.condition` (Weibull lifetimes, inspection program, porcelain-cutout program) | SYNTHETIC, calibrated to REAL DTE fleet figures | Pole fleet on 2023-01-01: mean 47.0 yrs, 48.7% over 50 (DTE: 48 yrs, ~49%); porcelain cutouts ~9% in 2018 → ~2% after the 2018–21 program (DTE: 59k → 11k of ~668k) |
+| `health`, true encroachment, equipment hazard | `condition_hidden.parquet` | SYNTHETIC, HIDDEN | Generator truth; never a model feature |
+| singles, AMI, waveforms | `outage.synthetic.singles/ami/waveforms` | SYNTHETIC | Calibrated to the REAL EAGLE-I singles proxy per county-year |
+| OSM substations/lines | overpass-api.de, download.geofabrik.de | not used | Both hosts reset the connection (site-side; the session network is unrestricted) |
+| Meta/WRI 1 m canopy height | AWS open data | not used | 270–810 MB per tile; too large for the gain over NLCD at 400 m |
+| MPSC documents on michigan.gov | www.michigan.gov | not used directly | HTTP 403; the DTE figures come from the DTE Distribution Grid Plan PDFs (cited in the research doc) |
 
 Build approach: one coordinating session hands self-contained modules to subagents (Haiku for
 well-specified modules, Sonnet for leakage-critical ones), reviews each, runs the hook and commits.

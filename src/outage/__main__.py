@@ -63,6 +63,12 @@ def download_census(config: ConfigOpt = None) -> None:
     _run("download-census", config)
 
 
+@app.command("download-condition")
+def download_condition(config: ConfigOpt = None, years: YearsOpt = None) -> None:
+    """REAL condition inputs: NLCD tree canopy tiles and ACS year-built by tract."""
+    _run("download-condition", config, years=parse_years(years) or None)
+
+
 @app.command("download-eaglei")
 def download_eaglei(
     config: ConfigOpt = None,

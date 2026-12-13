@@ -36,6 +36,7 @@ STORMS = (
     ("2024-08-26 16:00", "High Wind", (0, 2), 45_000.0),
 )
 TEST_DAYS = pd.date_range("2024-06-01", "2024-09-30", freq="D")
+CONDITION_MONTHS = pd.to_datetime(["2024-06-01", "2024-07-01", "2024-08-01", "2024-09-01"])
 STORM_DATES = pd.to_datetime(
     ["2024-07-15", "2024-07-16", "2024-07-17", "2024-08-26", "2024-08-27", "2024-08-28"]
 )
@@ -130,6 +131,9 @@ def _app_county_daily(hourly: pd.DataFrame, rng: np.random.Generator) -> pd.Data
             "driver_2": np.where(hot, "fc1_precip_in", ""),
             "driver_3": "",
             "split": "test",
+            # deterministic, so the other tables' random draws do not shift
+            "fc1_gust_max_mph": np.where(hot, 52.0, 22.0).astype("float32"),
+            "leaf_on": daily["date"].dt.month.between(5, 10).astype("float32"),
         }
     )
 
@@ -177,13 +181,45 @@ def _app_circuits(rng: np.random.Generator) -> pd.DataFrame:
                 "n_customers": int(rng.integers(800, 5000)),
                 "length_mi": np.float32(rng.uniform(2, 20)),
                 "pct_overhead": np.float32(rng.uniform(40, 95)),
-                "tree_canopy_pct": np.float32(rng.uniform(5, 60)),
-                "pole_age_yrs": float(rng.uniform(10, 60)),
-                "years_since_trim": float(rng.uniform(0, 8)),
+                "tree_canopy_pct": np.float32(rng.uniform(0.05, 0.60)),  # 0-1 share, as processed
+                # Every fourth circuit has no NLCD tile in this fixture world.
+                "canopy_source": "synthetic" if i % 4 == 0 else "NLCD 2018",
                 "has_ami": np.int8(i <= N_AMI),
             }
         )
     return pd.DataFrame(rows)
+
+
+def _app_condition(circuits: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
+    """Circuit condition on the first day of each test month (SYNTHETIC values)."""
+    n_circuits, n_months = len(circuits), len(CONDITION_MONTHS)
+    frame = pd.MultiIndex.from_product(
+        [circuits["circuit_id"], CONDITION_MONTHS], names=["circuit_id", "date"]
+    ).to_frame(index=False)
+    n = len(frame)
+    per_circuit = np.repeat(np.arange(n_circuits), n_months)
+    months_elapsed = np.tile(np.arange(n_months), n_circuits) / 12.0
+
+    def draw(low: float, high: float) -> np.ndarray:
+        return rng.uniform(low, high, n_circuits)[per_circuit]
+
+    years_since_trim = draw(0.0, 8.0) + months_elapsed
+    pole_age_mean = draw(15.0, 55.0)
+    pole_age_p90 = pole_age_mean + draw(5.0, 15.0)
+    frame["years_since_trim"] = years_since_trim.astype("float32")
+    frame["trim_overdue_yrs"] = np.maximum(years_since_trim - 3.0, 0.0).astype("float32")
+    frame["veg_encroach_est"] = np.clip(draw(0.1, 0.9) + 0.02 * months_elapsed, 0.0, 1.0).astype(
+        "float32"
+    )
+    frame["pole_age_mean"] = pole_age_mean.astype("float32")
+    frame["pole_age_p90"] = pole_age_p90.astype("float32")
+    frame["share_poles_over_60"] = draw(0.0, 0.4).astype("float32")
+    frame["transformer_age_mean"] = draw(10.0, 40.0).astype("float32")
+    frame["porcelain_cutout_share"] = draw(0.0, 0.6).astype("float32")
+    frame["sic_arrester_share"] = draw(0.0, 0.5).astype("float32")
+    frame["covered_conductor_share"] = draw(0.0, 0.3).astype("float32")
+    frame["replacements_365d"] = rng.poisson(1.0, n).astype("int32")
+    return frame
 
 
 def _circuit_days(circuits: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
@@ -484,6 +520,8 @@ def build(out_dir: Path = HERE) -> dict[str, int]:
     days = _circuit_days(circuits, rng)
     waves, wave_metrics = _app_waveforms()
     storms = _app_storms(hourly)
+    # Own stream, so the condition values never shift the draws behind the other tables.
+    condition = _app_condition(circuits, np.random.default_rng(SEED + 1))
 
     tables = {
         "app_counties": _app_counties(),
@@ -492,6 +530,7 @@ def build(out_dir: Path = HERE) -> dict[str, int]:
         "app_county_daily": _app_county_daily(hourly, rng),
         "app_storm_reports": _app_storm_reports(rng),
         "app_circuits": circuits,
+        "app_condition": condition,
         "app_circuit_risk": _app_circuit_risk(circuits, days, rng),
         "app_ami": _app_ami(days, rng),
         "app_waveforms": waves,

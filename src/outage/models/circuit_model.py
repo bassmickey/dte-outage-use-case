@@ -1,23 +1,43 @@
-"""Circuit models M4 (no AMI), M5 (with AMI) and M5 at 50% AMI coverage.
+"""Circuit models for the condition and AMI ablation, plus an evaluation-only generator ceiling.
 
-SYNTHETIC LAYER: circuits, singles and AMI signals are generated, so the AMI uplift measured here
-is built into the generator and is illustrative only. County weather and the county model
-outputs it stacks are real.
+Five models, fitted on the same features and budget, so each comparison is like for like:
+
+* ``M4_base``: no condition, no AMI (``M4_BASE_FEATURES``).
+* ``M4``: condition, no AMI (``M4_FEATURES``).
+* ``M5_base``: AMI, no condition (``M5_BASE_FEATURES``).
+* ``M5``: condition and AMI (``M5_FEATURES``).
+* ``M5_cov50``: the M5 parameters with AMI masked to 50% coverage (``mask_ami``), refit.
+
+``condition_uplift`` is the change from adding condition to a model: ``M4 - M4_base`` and
+``M5 - M5_base`` on PR-AUC, ROC-AUC, Brier and top-k capture (all singles and hidden singles).
+``ami_uplift`` stays ``M5 - M4``. Brier deltas below zero mean the condition features help.
+
+SYNTHETIC LAYER: circuits, singles and AMI signals are generated, so the AMI and condition
+uplifts measured here are built into the generator and are illustrative only. County weather and
+the county model outputs it stacks are real.
+
+``generator_ceiling`` (evaluation only) scores the generator's expected singles per circuit-day
+on the SAME test rows. ``rate_observed`` uses the observed weather with the true hidden condition
+and incipient state. ``rate_dayahead`` uses the day-ahead forecast weather in place of observed
+weather, with the same hidden state. The ceiling bounds what any day-ahead model could reach in
+this synthetic world. It is not a model and never a feature: the hidden columns are checked
+against every feature list and are read only in :func:`generator_ceiling`.
 
 Leakage rules (see ``outage.features.circuit_features`` for the features themselves):
 
 * Training rows are the ``years.train`` years; the test years (``years.test``, 2024-2025) are
   never used for tuning, early stopping, calibration or choosing the number of rounds.
-* ``health``, ``incipient_active``, ``incipient_at_single`` and ``detectable`` are hidden truth
-  and are never in a feature list (:data:`outage.features.circuit_features.HIDDEN_COLUMNS`).
+* ``health``, ``incipient_active``, ``incipient_at_single``, ``detectable``, ``rate_observed``
+  and ``rate_dayahead`` are hidden truth and are never in a feature list
+  (:data:`outage.features.circuit_features.HIDDEN_COLUMNS`).
 * The county model outputs ``m1_prob``/``m2_customer_hours`` are out-of-sample in every year.
 
-Procedure (same budgets and search space for M4 and M5, so the comparison is fair):
+Procedure (same budgets and search space for every model, so the comparison is fair):
 
 1. Tuning sample. Optuna tuning on about 2M training rows is slow, so ``tuning.tune`` runs on a
    deterministic sample: every positive row plus a fixed-seed share ``circuit_model.neg_rate``
    (default 0.2) of the negative rows. Sampled negatives carry sample weight ``1 / neg_rate`` so
-   the weighted class balance matches the full data. M4 and M5 use the SAME sampled rows.
+   the weighted class balance matches the full data. Every tuned model uses the SAME sampled rows.
    Validation scores inside tuning are unweighted (PR-AUC on the sampled folds).
 2. Rounds and calibration on the full training years. With the best parameters,
    ``tuning.cv_score`` is run once on ALL training rows (same expanding folds, early stopping).
@@ -34,9 +54,12 @@ the reliability table use the calibrated risk. Capture rates are the share of ne
 (overall, and singles hidden behind a multiple-outage event) on the top 1%, 5% and 10% circuits
 of each day.
 
+Predictions (``circuit_predictions.parquet``) are written for ``APP_MODELS`` only (M4, M5 and
+M5_cov50), the models the app and the sweep use. The base models appear in metrics only.
+
 Drivers (top-3 SHAP phrases) are computed only for each day's ``circuit_model.driver_top_n``
-(default 50) highest-risk circuits to bound runtime; other circuit-days get empty strings.
-Optional config keys (defaults in brackets): ``circuit_model.neg_rate`` [0.2],
+(default 50) highest-risk circuits of the app models, to bound runtime; other circuit-days get
+empty strings. Optional config keys (defaults in brackets): ``circuit_model.neg_rate`` [0.2],
 ``circuit_model.shap_sample`` [50000], ``circuit_model.driver_top_n`` [50].
 """
 
@@ -44,7 +67,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +80,10 @@ import pandas as pd
 from outage.config import Config
 from outage.contracts import write_table
 from outage.features.circuit_features import (
+    HIDDEN_COLUMNS,
+    M4_BASE_FEATURES,
     M4_FEATURES,
+    M5_BASE_FEATURES,
     M5_FEATURES,
     OUT_FILE,
     mask_ami,
@@ -64,12 +92,23 @@ from outage.models import evaluate, explain, tuning
 
 logger = logging.getLogger(__name__)
 
-MODELS = ("M4", "M5", "M5_cov50")
+MODELS = ("M4_base", "M4", "M5_base", "M5", "M5_cov50")
+APP_MODELS = ("M4", "M5", "M5_cov50")  # the only models with rows in circuit_predictions
+FEATURES: dict[str, list[str]] = {
+    "M4_base": M4_BASE_FEATURES,
+    "M4": M4_FEATURES,
+    "M5_base": M5_BASE_FEATURES,
+    "M5": M5_FEATURES,
+    "M5_cov50": M5_FEATURES,
+}
+# (model with condition, the same model without condition)
+CONDITION_PAIRS = (("M4", "M4_base"), ("M5", "M5_base"))
 COVERAGE = 0.5
 TOP_FEATURES = 20
 PREDICTIONS_FILE = "circuit_predictions.parquet"
 METRICS_FILE = "circuit_metrics.json"
-NOTES = "synthetic circuit layer; AMI uplift is built into the generator"
+HIDDEN_FILE = "expected_rate_hidden.parquet"
+NOTES = "synthetic circuit layer; AMI and condition uplifts are built into the generator"
 
 
 def tuning_sample(y: np.ndarray, neg_rate: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
@@ -84,6 +123,13 @@ def tuning_sample(y: np.ndarray, neg_rate: float, seed: int) -> tuple[np.ndarray
     idx = np.flatnonzero(keep)
     weight = np.where(positive[idx], 1.0, 1.0 / neg_rate)
     return idx, weight
+
+
+def _check_features(name: str, features: list[str]) -> None:
+    """Refuse a feature list that holds hidden truth (generator state or the ceiling rates)."""
+    leaked = sorted(set(features) & HIDDEN_COLUMNS)
+    if leaked:
+        raise ValueError(f"{name} feature list contains hidden columns {leaked}")
 
 
 def _fit_on_full(
@@ -151,8 +197,12 @@ def _evaluate(
     test: pd.DataFrame,
     shap_rows: np.ndarray,
     top_n: int,
-) -> tuple[dict[str, Any], pd.DataFrame]:
-    """Test-period metrics and the prediction table (risk plus drivers) for one model."""
+) -> tuple[dict[str, Any], pd.DataFrame | None]:
+    """Test-period metrics for one model, and its prediction table (risk plus drivers).
+
+    The prediction table is None for models outside :data:`APP_MODELS`: base models have
+    metrics only.
+    """
     y = test["y_single"].to_numpy()
     raw = model.predict_raw(X_test)
     risk = np.asarray(model.calibrator.predict(raw), dtype=float)
@@ -181,12 +231,14 @@ def _evaluate(
         "default_pr_auc": evaluate.classification_metrics(y, default_raw)["pr_auc"],
         "top_features": _importance(model.booster, X_test.iloc[shap_rows]),
     }
+    if name not in APP_MODELS:
+        return metrics, None
     drivers = _driver_columns(model.booster, X_test, test["date"], raw, top_n)
     predictions = pd.DataFrame(
         {
             "circuit_id": test["circuit_id"].astype(str).to_numpy(),
             "date": test["date"].to_numpy(),
-            "model": pd.Categorical([name] * len(test), categories=list(MODELS)),
+            "model": pd.Categorical([name] * len(test), categories=list(APP_MODELS)),
             "risk": risk.astype(np.float32),
             **drivers,
         }
@@ -194,8 +246,99 @@ def _evaluate(
     return metrics, predictions
 
 
+def _delta(value: float, base: float) -> float:
+    """``value - base``, or NaN when either side is missing or not finite."""
+    if math.isfinite(value) and math.isfinite(base):
+        return float(value) - float(base)
+    return float("nan")
+
+
+def _differences(model: Mapping[str, Any], base: Mapping[str, Any]) -> dict[str, float]:
+    """``model - base`` on PR-AUC, ROC-AUC, Brier and every top-k capture key (all and hidden)."""
+    deltas = {
+        "pr_auc_delta": _delta(model["pr_auc"], base["pr_auc"]),
+        "roc_auc_delta": _delta(model["roc_auc"], base["roc_auc"]),
+        "brier_delta": _delta(model["brier"], base["brier"]),
+    }
+    for field, prefix in (("capture", "capture_"), ("capture_hidden", "capture_hidden_")):
+        for key, value in model[field].items():
+            deltas[f"{prefix}{key}_delta"] = _delta(value, base[field][key])
+    return deltas
+
+
+def condition_uplift(metrics: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, float]]:
+    """Effect of adding condition features: M4 - M4_base and M5 - M5_base, keyed by pair.
+
+    Each block holds the deltas of :func:`_differences`. A negative Brier delta means the
+    condition features lower the error.
+    """
+    return {
+        f"{model}_vs_{base}": _differences(metrics[model], metrics[base])
+        for model, base in CONDITION_PAIRS
+    }
+
+
+def _rate_metrics(y: np.ndarray, rate: np.ndarray) -> dict[str, Any]:
+    """PR-AUC, ROC-AUC, base rate and rows of an expected-singles rate scored against ``y``.
+
+    The rate is mapped to P(at least one single) = 1 - exp(-rate) so it lies in [0, 1]. The map
+    is monotone, so PR-AUC and ROC-AUC equal those of the raw rate. It is a scoring device only.
+    """
+    prob = -np.expm1(-np.clip(rate, 0.0, None))
+    scores = evaluate.classification_metrics(y, prob)
+    return {
+        "pr_auc": scores["pr_auc"],
+        "roc_auc": scores["roc_auc"],
+        "base_rate": scores["base_rate"],
+        "n_rows": scores["n"],
+    }
+
+
+def generator_ceiling(cfg: Config, test: pd.DataFrame) -> dict[str, Any] | None:
+    """Evaluation-only ceiling: the generator's expected singles scored on the test rows.
+
+    Joins ``expected_rate_hidden.parquet`` (test years only) to ``test`` on (circuit_id, date)
+    and scores ``rate_observed`` and ``rate_dayahead`` against ``y_single``. Returns None, with a
+    warning, when the file is missing. This is the only place the hidden file is read.
+    """
+    path = cfg.processed / HIDDEN_FILE
+    if not path.is_file():
+        logger.warning("%s not found; generator ceiling is None (run synth first)", path)
+        return None
+    hidden = pd.read_parquet(path)
+    keys = pd.DataFrame(
+        {
+            "circuit_id": test["circuit_id"].astype(str).to_numpy(),
+            "date": pd.to_datetime(test["date"]).dt.normalize().to_numpy(),
+            "y": test["y_single"].to_numpy(),
+        }
+    )
+    rates = pd.DataFrame(
+        {
+            "circuit_id": hidden["circuit_id"].astype(str).to_numpy(),
+            "date": pd.to_datetime(hidden["date"]).dt.normalize().to_numpy(),
+            "rate_observed": hidden["rate_observed"].to_numpy(dtype=float),
+            "rate_dayahead": hidden["rate_dayahead"].to_numpy(dtype=float),
+        }
+    )
+    joined = keys.merge(rates, on=["circuit_id", "date"], how="inner", validate="one_to_one")
+    joined = joined.dropna(subset=["rate_observed", "rate_dayahead"])
+    y = joined["y"].to_numpy()
+    observed = _rate_metrics(y, joined["rate_observed"].to_numpy())
+    dayahead = _rate_metrics(y, joined["rate_dayahead"].to_numpy())
+    return {
+        "n_rows": observed["n_rows"],
+        "base_rate": observed["base_rate"],
+        "observed": {"pr_auc": observed["pr_auc"], "roc_auc": observed["roc_auc"]},
+        "dayahead": {"pr_auc": dayahead["pr_auc"], "roc_auc": dayahead["roc_auc"]},
+    }
+
+
 def run(cfg: Config) -> dict[str, Any]:
-    """Tune, fit, calibrate and evaluate M4, M5 and M5_cov50; write models, metrics, predictions."""
+    """Tune, fit, calibrate and evaluate the five circuit models; write models and metrics.
+
+    Predictions are written for the app models only (see :data:`APP_MODELS`).
+    """
     started = time.perf_counter()
     tuning.configure_threads(cfg)
     day_path = cfg.processed / OUT_FILE
@@ -236,7 +379,8 @@ def run(cfg: Config) -> dict[str, Any]:
     frames: list[pd.DataFrame] = []
     m5_params: dict[str, Any] = {}
     for name in MODELS:
-        features = M4_FEATURES if name == "M4" else M5_FEATURES
+        features = FEATURES[name]
+        _check_features(name, features)
         train_in, test_in = train, test
         if name == "M5_cov50":
             train_in = mask_ami(train, circuits, COVERAGE, seed)
@@ -285,7 +429,8 @@ def run(cfg: Config) -> dict[str, Any]:
             "default_cv_pr_auc_full": default_cv,
             "n_features": len(features),
         }
-        frames.append(predictions)
+        if predictions is not None:
+            frames.append(predictions)
         logger.info(
             "%s: test PR-AUC %.4f (default %.4f), top-5%% capture %.3f",
             name,
@@ -302,6 +447,8 @@ def run(cfg: Config) -> dict[str, Any]:
                 metrics["M5"]["capture"]["top_5pct"] - metrics["M4"]["capture"]["top_5pct"]
             ),
         },
+        "condition_uplift": condition_uplift(metrics),
+        "generator_ceiling": generator_ceiling(cfg, test),
         "notes": NOTES,
     }
     cfg.models_dir.mkdir(parents=True, exist_ok=True)
@@ -318,6 +465,8 @@ def run(cfg: Config) -> dict[str, Any]:
         "test_rows": int(len(test)),
         "pr_auc": {name: metrics[name]["pr_auc"] for name in MODELS},
         "ami_uplift": payload["ami_uplift"],
+        "condition_uplift": payload["condition_uplift"],
+        "generator_ceiling": payload["generator_ceiling"],
         "seconds": round(time.perf_counter() - started, 1),
     }
     logger.info("circuit models done in %.0f s", summary["seconds"])

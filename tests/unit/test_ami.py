@@ -144,7 +144,8 @@ def test_feature_values_are_float32_non_negative_and_reporting_is_a_share(cfg: C
         assert arr.dtype == np.float32
         assert arr.min() >= 0
     assert values["pct_meters_reporting"].max() <= 1.0
-    assert values["pct_meters_reporting"].mean() == pytest.approx(0.985, abs=0.002)
+    expected = float(cfg.syn("ami.pct_meters_reporting.mean"))  # clipped at 1, so a bit lower
+    assert values["pct_meters_reporting"].mean() == pytest.approx(expected, abs=0.002)
 
 
 def test_optional_config_overrides_replace_module_defaults(cfg: Config) -> None:

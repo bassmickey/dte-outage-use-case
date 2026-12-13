@@ -29,7 +29,18 @@ FEATURE_PHRASES: dict[str, str] = {
     "fzra_hrs": "{v:.0f} h of freezing rain",
     "tree_canopy_pct": "{v:.0%} tree canopy",
     "years_since_trim": "{v:.1f} years since trim",
-    "pole_age_yrs": "{v:.0f}-year-old poles",
+    # circuit condition (SYNTHETIC records, known by the end of D-1)
+    "trim_overdue_yrs": "trim {v:.1f} yrs overdue",
+    "veg_encroach_est": "vegetation regrowth {v:.2f} (1 = contact)",
+    "veg_wind_exposure": "regrowth x gusts {v:.0f}",
+    "pole_age_mean": "poles avg {v:.0f} yrs",
+    "pole_age_p90": "oldest 10% of poles over {v:.0f} yrs",
+    "share_poles_over_60": "{v:.0%} of poles over 60 yrs",
+    "transformer_age_mean": "transformers avg {v:.0f} yrs",
+    "porcelain_cutout_share": "{v:.0%} porcelain cutouts",
+    "sic_arrester_share": "{v:.0%} older SiC arresters",
+    "covered_conductor_share": "{v:.0%} covered conductor",
+    "replacements_365d": "{v:.0f} equipment replacements in the past year",
     "length_mi": "{v:.1f} mi of line",
     "pct_overhead": "{v:.0%} overhead",
     "outage_days_365d": "{v:.0f} outage days in the past year",
@@ -92,6 +103,8 @@ _FORECAST_TAGGED = frozenset(
 )
 # Phrases that only apply when the value is exactly 1 (for example leaf_on).
 _ONLY_WHEN_ONE = frozenset({"leaf_on", "rural"})
+# Phrases that only apply when the value is above zero (a trim that is not overdue says nothing).
+_ONLY_WHEN_POSITIVE = frozenset({"trim_overdue_yrs"})
 _FORECAST_PREFIXES = ("fc1_", "fc2_")
 _PREFIXES = ("fc1_", "fc2_", "obs_", "w_")
 _AMI_WORDS = ("sag", "momentary", "signature")
@@ -168,6 +181,8 @@ def phrase(feature: str, value: float) -> str | None:
         return f"{feature} = {v:.3g}"
     base, prefix, template = found
     if base in _ONLY_WHEN_ONE and v != 1.0:
+        return None
+    if base in _ONLY_WHEN_POSITIVE and v <= 0.0:
         return None
     text = template.format(v=v)
     if prefix in _FORECAST_PREFIXES and base in _FORECAST_TAGGED:

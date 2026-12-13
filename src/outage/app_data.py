@@ -7,7 +7,9 @@ output is left out (or its columns are left empty) with a logged warning. A reru
 every expected output is newer than every input.
 
 Storm Events are never model features; they only label storms and mark reports on the map. The
-circuit and AMI layers are synthetic, and the app says so.
+circuit and AMI layers are synthetic, and the app says so. ``app_condition`` (test period, first
+day of each month) is SYNTHETIC: circuit condition as known at the start of the day, except tree
+canopy, which is REAL (NLCD) where the circuit's ``canopy_source`` says so.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ COORD_DECIMALS = 4
 AMI_LOOKBACK_DAYS = 35
 PRED_KEY = ["county_fips", "date"]
 PRED_FLOAT_COLS = ("p_day_ahead", "p_perfect", "customer_hours_pred")
+WEATHER_APP_COLS = ("fc1_gust_max_mph", "leaf_on")  # from county_features, known on D-1
 PRED_TEXT_COLS = ("driver_1", "driver_2", "driver_3", "split")
 
 # Processed input file -> the CLI step that writes it (named in error messages).
@@ -52,6 +55,7 @@ STEP_FOR: dict[str, str] = {
     "county_day.parquet": "build-targets",
     "events.parquet": "build-targets",
     "county_predictions.parquet": "train-county",
+    "county_features.parquet": "train-county",
     "circuits.parquet": "synth",
     "ami_daily.parquet": "synth",
     "waveforms.parquet": "synth",
@@ -76,6 +80,7 @@ NEEDS: dict[str, tuple[str, ...]] = {
     "app_county_daily": ("county_day.parquet",),
     "app_storm_reports": ("storm_events.parquet", "counties.parquet"),
     "app_circuits": ("circuits.parquet",),
+    "app_condition": ("circuit_day.parquet",),
     "app_circuit_risk": ("circuit_predictions.parquet", "circuit_day.parquet"),
     "app_ami": ("ami_daily.parquet", "circuit_day.parquet"),
     "app_waveforms": ("waveforms.parquet",),
@@ -406,6 +411,18 @@ def _predictions(cfg: Config) -> pd.DataFrame | None:
     return day_ahead.merge(perfect, on=PRED_KEY, how="outer", validate="one_to_one")
 
 
+def _forecast_weather(cfg: Config) -> pd.DataFrame:
+    """County day-ahead forecast gust and the leaf-on flag per county-day (empty if not built)."""
+    path = _optional(cfg, "county_features.parquet")
+    if path is None:
+        return pd.DataFrame({col: pd.Series(dtype="float64") for col in WEATHER_APP_COLS}).assign(
+            county_fips=pd.Series(dtype="str"), date=pd.Series(dtype="datetime64[ns]")
+        )
+    frame = pd.read_parquet(path, columns=[*PRED_KEY, *WEATHER_APP_COLS])
+    frame["date"] = _naive_day(frame["date"])
+    return frame.drop_duplicates(PRED_KEY, keep="last")
+
+
 def _county_daily(cfg: Config) -> pd.DataFrame:
     first, last = _year_span(cfg)
     day = pd.read_parquet(
@@ -422,8 +439,9 @@ def _county_daily(cfg: Config) -> pd.DataFrame:
             day[col] = None
     else:
         day = day.merge(preds, on=PRED_KEY, how="left", validate="many_to_one")
+    day = day.merge(_forecast_weather(cfg), on=PRED_KEY, how="left", validate="many_to_one")
     day["y_outage_day"] = day["y_outage_day"].astype("int8")
-    for col in ("customer_hours", "max_customers_out", *PRED_FLOAT_COLS):
+    for col in ("customer_hours", "max_customers_out", *PRED_FLOAT_COLS, *WEATHER_APP_COLS):
         day[col] = day[col].astype("float32")
     return _finish(day, "app_county_daily")
 
@@ -465,8 +483,7 @@ def _circuits(cfg: Config) -> pd.DataFrame:
             "length_mi": circuits["length_mi"].astype("float32"),
             "pct_overhead": circuits["pct_overhead"].astype("float32"),
             "tree_canopy_pct": circuits["tree_canopy_pct"].astype("float32"),
-            "pole_age_yrs": circuits["pole_age_yrs"],
-            "years_since_trim": circuits["years_since_trim"],
+            "canopy_source": circuits["canopy_source"].astype(str),
             "has_ami": circuits["has_ami"].astype("int8"),
         }
     )
@@ -482,6 +499,37 @@ def _circuit_day(cfg: Config, start: pd.Timestamp, end: pd.Timestamp, columns: l
     )
     frame["date"] = _naive_day(frame["date"])
     return frame
+
+
+CONDITION_FLOAT_COLS = (
+    "years_since_trim",
+    "trim_overdue_yrs",
+    "veg_encroach_est",
+    "pole_age_mean",
+    "pole_age_p90",
+    "share_poles_over_60",
+    "transformer_age_mean",
+    "porcelain_cutout_share",
+    "sic_arrester_share",
+    "covered_conductor_share",
+)
+
+
+def _condition(cfg: Config) -> pd.DataFrame:
+    """Circuit condition on the first day of each test month (SYNTHETIC; see the module docstring).
+
+    Keeps the circuit-day rows dated the 1st inside the test span, so the table stays small. A
+    circuit without a row on one of those days has no row for that month; no value is invented.
+    """
+    start, end = _test_span(cfg)
+    columns = [*CONDITION_FLOAT_COLS, "replacements_365d"]
+    days = _circuit_day(cfg, start, end, columns)
+    days = days.loc[days["date"].dt.day == 1].sort_values(["circuit_id", "date"], kind="stable")
+    frame = days[["circuit_id", "date"]].copy()
+    for col in CONDITION_FLOAT_COLS:
+        frame[col] = days[col].astype("float32")
+    frame["replacements_365d"] = days["replacements_365d"].fillna(0).astype("int32")
+    return _finish(frame.reset_index(drop=True), "app_condition")
 
 
 def _circuit_risk(cfg: Config) -> pd.DataFrame:
@@ -579,6 +627,7 @@ BUILDERS = {
     "app_county_daily": _county_daily,
     "app_storm_reports": _storm_reports,
     "app_circuits": _circuits,
+    "app_condition": _condition,
     "app_circuit_risk": _circuit_risk,
     "app_ami": _ami,
     "app_waveforms": _waveforms,

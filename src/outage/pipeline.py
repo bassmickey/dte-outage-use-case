@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 STEPS: dict[str, list[str]] = {
     "download-census": ["outage.ingest.census"],
+    "download-condition": ["outage.ingest.canopy", "outage.ingest.acs"],
     "download-eaglei": ["outage.ingest.eaglei"],
     "download-storms": ["outage.ingest.storm_events"],
     "download-weather:observed": ["outage.ingest.stations", "outage.ingest.asos"],
@@ -36,6 +37,7 @@ STEPS: dict[str, list[str]] = {
     ],
     "synth": [
         "outage.synthetic.circuits",
+        "outage.synthetic.records",
         "outage.synthetic.singles",
         "outage.synthetic.waveforms",
     ],
@@ -50,6 +52,7 @@ STEPS: dict[str, list[str]] = {
 
 ALL_ORDER: list[str] = [
     "download-census",
+    "download-condition",
     "download-eaglei",
     "download-storms",
     "download-weather:all",

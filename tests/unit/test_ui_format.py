@@ -17,6 +17,7 @@ from outage.ui.format import (
     PALETTE,
     REAL_DATA_NOTE,
     banner_html,
+    fmt_delta,
     fmt_int,
     fmt_money,
     fmt_pct,
@@ -375,3 +376,28 @@ def test_style_figure_without_legend_or_height_leaves_height_unset():
     assert fig.layout.showlegend is False
     assert fig.layout.height is None
     assert fig.layout.margin.t == 40
+
+
+@pytest.mark.parametrize(
+    ("value", "digits", "expected"),
+    [
+        (2, 0, "+2"),
+        (-3, 0, "-3"),
+        (0, 0, "0"),
+        (0.04, 1, "0.0"),
+        (-0.04, 1, "0.0"),
+        (-1.25, 1, "-1.3"),
+        (1234.5, 0, "+1,235"),
+        (None, 0, MISSING),
+        (float("nan"), 1, MISSING),
+    ],
+)
+def test_fmt_delta_signs_changes_and_leaves_zero_unsigned(value, digits, expected):
+    # Arrange
+    x, places = value, digits
+
+    # Act
+    text = fmt_delta(x, places)
+
+    # Assert
+    assert text == expected

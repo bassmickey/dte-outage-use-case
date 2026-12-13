@@ -163,8 +163,8 @@ def default_inputs() -> dict[str, object]:
             "length_mi": [10.5, 8.0, 14.0],
             "pct_overhead": [80.0, 60.0, 90.0],
             "tree_canopy_pct": [35.0, 20.0, 45.0],
-            "pole_age_yrs": [40.0, 22.0, 51.0],
-            "years_since_trim": [3.0, 5.0, 1.0],
+            "canopy_source": ["NLCD 2018", "synthetic", "NLCD 2018"],
+            "tract_geoid": ["26163000100", "26125000200", "26125000300"],
             "n_customers": [981, 4163, 4871],
             "voltage_kv": [12.5, 4.16, 12.5],
             "has_ami": [1, 0, 1],
@@ -182,6 +182,25 @@ def default_inputs() -> dict[str, object]:
     circuit_day["n_singles"] = (circuit_day["date"].dt.dayofyear % 3).astype("int32")
     circuit_day["n_hidden_singles"] = (circuit_day["n_singles"] // 2).astype("int32")
     circuit_day["y_single"] = (circuit_day["n_singles"] > 0).astype(int)
+    # Condition as known at the start of each day (SYNTHETIC values; the day-of-year phase
+    # varies them so the first-of-month rows are not all alike).
+    phase = (circuit_day["date"].dt.dayofyear % 7).to_numpy(dtype=float)
+    base_age = circuit_day["circuit_id"].map({"C001": 40.0, "C002": 22.0, "C003": 51.0})
+    base_age = base_age.to_numpy(dtype=float)
+    years_since = 1.0 + phase / 2.0
+    circuit_day["years_since_trim"] = years_since.astype("float32")
+    circuit_day["trim_overdue_yrs"] = np.maximum(years_since - 3.0, 0.0).astype("float32")
+    circuit_day["veg_encroach_est"] = (0.2 + 0.1 * phase / 6.0).astype("float32")
+    circuit_day["pole_age_mean"] = base_age.astype("float32")
+    circuit_day["pole_age_p90"] = (base_age + 8.0).astype("float32")
+    circuit_day["share_poles_over_60"] = np.clip((base_age - 40.0) / 40.0, 0.0, 1.0).astype(
+        "float32"
+    )
+    circuit_day["transformer_age_mean"] = (0.8 * base_age).astype("float32")
+    circuit_day["porcelain_cutout_share"] = (0.2 + 0.01 * phase).astype("float32")
+    circuit_day["sic_arrester_share"] = np.float32(0.5)
+    circuit_day["covered_conductor_share"] = np.float32(0.1)
+    circuit_day["replacements_365d"] = phase.astype("int32") % 3
     ami_daily = _daily_grid(["C001", "C002", "C003"], circuit_days, "circuit_id")
     ami_daily["momentary_count"] = 1.0
     ami_daily["sag_count"] = 0.0
@@ -549,6 +568,89 @@ def test_ami_keeps_only_ami_circuits_from_35_days_before_the_test_span(cfg):
     assert jan_first["n_singles"] == 1
 
 
+def test_circuits_keep_canopy_source_and_drop_the_pole_and_trim_columns(cfg):
+    # Arrange
+    write_world(cfg)
+
+    # Act
+    app_data.run(cfg)
+    circuits = pd.read_parquet(out(cfg, "app_circuits"))
+
+    # Assert
+    assert "canopy_source" in circuits.columns
+    assert circuits.set_index("circuit_id").loc["C002", "canopy_source"] == "synthetic"
+    assert not {"pole_age_yrs", "years_since_trim", "tract_geoid"} & set(circuits.columns)
+
+
+def test_condition_has_one_row_per_circuit_on_each_first_of_month(cfg):
+    # Arrange
+    write_world(cfg)
+
+    # Act
+    app_data.run(cfg)
+    condition = read_table(out(cfg, "app_condition"), "app_condition")
+
+    # Assert
+    assert condition["date"].dt.day.eq(1).all()
+    assert condition["date"].min() == pd.Timestamp("2024-01-01")
+    assert condition["date"].max() == pd.Timestamp("2024-12-01")
+    assert len(condition) == 3 * 12  # 3 circuits x 12 months in the fixture's circuit_day span
+    assert condition.groupby("circuit_id").size().to_dict() == {"C001": 12, "C002": 12, "C003": 12}
+    assert not condition.duplicated(["circuit_id", "date"]).any()
+
+
+def test_condition_values_and_dtypes_follow_the_contract(cfg):
+    # Arrange
+    write_world(cfg)
+
+    # Act
+    app_data.run(cfg)
+    condition = pd.read_parquet(out(cfg, "app_condition"))
+    jan = condition.loc[(condition["circuit_id"] == "C001") & (condition["date"] == "2024-01-01")]
+
+    # Assert
+    assert list(condition.columns) == [
+        "circuit_id",
+        "date",
+        "years_since_trim",
+        "trim_overdue_yrs",
+        "veg_encroach_est",
+        "pole_age_mean",
+        "pole_age_p90",
+        "share_poles_over_60",
+        "transformer_age_mean",
+        "porcelain_cutout_share",
+        "sic_arrester_share",
+        "covered_conductor_share",
+        "replacements_365d",
+    ]
+    float_cols = [
+        c for c in condition.columns if c not in {"circuit_id", "date", "replacements_365d"}
+    ]
+    assert all(condition[c].dtype == np.float32 for c in float_cols)
+    assert condition["replacements_365d"].dtype == np.int32
+    # 2024-01-01 is day 1 of the year, so the fixture phase is 1 and years since trim is 1.5.
+    assert jan["years_since_trim"].iloc[0] == pytest.approx(1.5)
+    assert jan["trim_overdue_yrs"].iloc[0] == pytest.approx(0.0)
+    assert jan["pole_age_mean"].iloc[0] == pytest.approx(40.0)
+    assert jan["share_poles_over_60"].iloc[0] == pytest.approx(0.0)
+
+
+def test_condition_is_an_empty_table_without_a_first_of_month_in_the_span(cfg):
+    # Arrange
+    days = default_inputs()["circuit_day.parquet"]
+    mid_month = days.loc[days["date"].dt.day != 1].reset_index(drop=True)
+    write_world(cfg, override={"circuit_day.parquet": mid_month})
+
+    # Act
+    app_data.run(cfg)
+
+    # Assert
+    condition = read_table(out(cfg, "app_condition"), "app_condition")
+    assert condition.empty
+    assert list(condition.columns)[:2] == ["circuit_id", "date"]
+
+
 def test_sweep_and_waveforms_are_copied_per_contract(cfg):
     # Arrange
     write_world(cfg)
@@ -691,7 +793,7 @@ def test_missing_required_input_names_the_cli_step(cfg, required):
         ("storm_events.parquet", ["storm_reports.parquet"]),
         ("circuits.parquet", ["circuits.parquet"]),
         ("circuit_predictions.parquet", ["circuit_risk.parquet"]),
-        ("circuit_day.parquet", ["circuit_risk.parquet", "ami.parquet"]),
+        ("circuit_day.parquet", ["condition.parquet", "circuit_risk.parquet", "ami.parquet"]),
         ("ami_daily.parquet", ["ami.parquet"]),
         ("waveforms.parquet", ["waveforms.parquet"]),
         ("waveform_metrics.parquet", ["waveform_metrics.parquet"]),

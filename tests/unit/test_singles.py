@@ -52,8 +52,8 @@ def _seed(cfg: Config, per_day: float = 40.0) -> Config:
             "length_mi": rng.lognormal(1.5, 0.4, N_CIRCUITS),
             "pct_overhead": rng.beta(4, 3, N_CIRCUITS),
             "tree_canopy_pct": rng.beta(3, 4, N_CIRCUITS),
-            "pole_age_yrs": rng.uniform(5, 70, N_CIRCUITS),
-            "years_since_trim": rng.uniform(0, 6, N_CIRCUITS),
+            "canopy_source": "synthetic",
+            "tract_geoid": "26163000100",
             "n_customers": np.full(N_CIRCUITS, 1800),
             "voltage_kv": np.full(N_CIRCUITS, 13.2),
             "has_ami": np.array([0 if i % 5 == 4 else 1 for i in range(N_CIRCUITS)]),
@@ -61,11 +61,7 @@ def _seed(cfg: Config, per_day: float = 40.0) -> Config:
         }
     )
     _write(cfg, "circuits", circuits)
-    _write(
-        cfg,
-        "circuits_hidden",
-        pd.DataFrame({"circuit_id": ids, "health": rng.normal(0.0, 1.0, N_CIRCUITS)}),
-    )
+    _write(cfg, "condition_hidden", _condition_hidden(rng, ids, days))
 
     keys = pd.MultiIndex.from_product([[A, B], days], names=["county_fips", "date"]).to_frame(
         index=False
@@ -105,6 +101,10 @@ def _seed(cfg: Config, per_day: float = 40.0) -> Config:
         obs_precip_in=rng.gamma(0.6, 0.2, n),
         obs_fzra_hrs=np.where(rng.random(n) < 0.05, 2.0, 0.0),
         leaf_on=keys["date"].dt.month.isin([5, 6, 7, 8, 9, 10]).astype(int),
+        fc1_gust_max_mph=rng.gamma(4.0, 6.0, n),
+        fc1_gust40_hrs=np.where(rng.random(n) < 0.2, rng.integers(1, 6, n), 0).astype(float),
+        fc1_precip_in=rng.gamma(0.6, 0.2, n),
+        fc1_ice_in=np.where(rng.random(n) < 0.05, 0.1, 0.0),
     )
     features.loc[features.sample(8, random_state=1).index, "obs_gust_max_mph"] = np.nan
     features = features.drop(features.sample(6, random_state=2).index)  # absent county-days
@@ -125,6 +125,27 @@ def _seed(cfg: Config, per_day: float = 40.0) -> Config:
     )
     _write(cfg, "obs_county_hourly", hourly)
     return cfg
+
+
+def _condition_hidden(
+    rng: np.random.Generator, ids: list[str], days: pd.DatetimeIndex
+) -> pd.DataFrame:
+    """Hidden condition per circuit-day: static health plus slowly varying veg and equipment."""
+    n_c, n_d = len(ids), len(days)
+    static = rng.normal(0.0, 1.0, n_c)
+    veg = np.clip(rng.uniform(0.05, 0.9, n_c)[None, :] + np.linspace(0, 0.1, n_d)[:, None], 0, 1)
+    equip = rng.normal(0.0, 0.3, n_c)[None, :] + np.zeros((n_d, 1))
+    health = static[None, :] - veg - equip
+    return pd.DataFrame(
+        {
+            "circuit_id": np.repeat(ids, n_d),
+            "date": np.tile(days.to_numpy(), n_c),
+            "veg_encroach": veg.T.ravel(),
+            "equip_log_hazard": equip.T.ravel(),
+            "health": health.T.ravel(),
+            "health_static": np.repeat(static, n_d),
+        }
+    )
 
 
 @pytest.fixture
@@ -341,7 +362,8 @@ def test_episodes_end_on_a_single_or_after_the_window(cfg: Config) -> None:
     assert np.isin(day[1:][after_single], (0, 1)).all()
     assert np.array_equal(sim.incipient, day > 0)
     assert not (sim.detectable & ~sim.incipient).any()
-    assert 0.5 < sim.detectable[sim.incipient].mean() < 0.9
+    share = prep.design.detectable_fraction
+    assert share - 0.2 < sim.detectable[sim.incipient].mean() < share + 0.2
 
 
 def test_singles_are_more_frequent_on_incipient_days(cfg: Config) -> None:
@@ -359,7 +381,9 @@ def test_singles_are_more_frequent_on_incipient_days(cfg: Config) -> None:
 def test_worse_health_starts_more_episodes(cfg: Config) -> None:
     # Arrange
     prep, offsets = _low_rate_design(cfg, duration=3)
-    health = prep.circuits["health"].to_numpy()
+    health = mod.condition_grids(
+        prep.inputs["condition_hidden"], prep.circuits["circuit_id"].to_numpy(), prep.days
+    )["health"].mean(axis=0)
     # Act
     starts = np.zeros(N_CIRCUITS)
     for seed in range(40):
@@ -555,7 +579,7 @@ def test_fill_weather_uses_county_month_median_then_zero_for_flags() -> None:
     ("name", "command"),
     [
         ("circuits", "synth"),
-        ("circuits_hidden", "synth"),
+        ("condition_hidden", "synth"),
         ("county_day", "build-targets"),
         ("events", "build-targets"),
         ("county_features", "train-county"),
@@ -579,13 +603,72 @@ def test_county_features_without_required_columns_is_rejected(world: Config) -> 
         mod.run(world)
 
 
-def test_circuit_without_a_health_score_is_rejected(world: Config) -> None:
+def test_condition_hidden_missing_a_circuit_day_is_rejected(world: Config) -> None:
     # Arrange
-    hidden = pd.read_parquet(world.processed / "circuits_hidden.parquet")
-    _write(world, "circuits_hidden", hidden.iloc[1:])
+    hidden = pd.read_parquet(world.processed / "condition_hidden.parquet")
+    _write(world, "condition_hidden", hidden.iloc[1:])
     # Act / Assert
-    with pytest.raises(ValueError, match="health"):
+    with pytest.raises(ValueError, match="every circuit-day"):
         mod.run(world)
+
+
+def test_expected_rate_table_covers_test_years_and_tracks_singles(world: Config) -> None:
+    # Arrange
+    world.settings["years"]["test"] = [2025]
+    # Act
+    mod.run(world)
+    rates = read_table(world.processed / "expected_rate_hidden.parquet", "expected_rate_hidden")
+    singles = read_table(world.processed / "singles.parquet", "singles")
+    # Assert
+    n_days_2025 = len(pd.date_range("2025-01-01", END))
+    assert len(rates) == N_CIRCUITS * n_days_2025
+    assert (rates["date"].dt.year == 2025).all()
+    assert (rates["rate_observed"] > 0).all() and (rates["rate_dayahead"] > 0).all()
+    assert not np.allclose(rates["rate_observed"], rates["rate_dayahead"])
+    counts = (
+        pd.read_parquet(world.processed / "singles.parquet").groupby(["circuit_id", "date"]).size()
+    )
+    joined = rates.set_index(["circuit_id", "date"]).join(counts.rename("n")).fillna({"n": 0})
+    hit = joined["n"] > 0
+    assert len(singles) > 0
+    assert joined.loc[hit, "rate_observed"].mean() > joined.loc[~hit, "rate_observed"].mean()
+
+
+def test_without_forecast_columns_the_dayahead_rate_equals_the_observed(world: Config) -> None:
+    # Arrange
+    world.settings["years"]["test"] = [2025]
+    features = pd.read_parquet(world.processed / "county_features.parquet")
+    _write(world, "county_features", features.drop(columns=["fc1_ice_in"]))
+    # Act
+    mod.run(world)
+    rates = pd.read_parquet(world.processed / "expected_rate_hidden.parquet")
+    # Assert
+    assert np.allclose(rates["rate_observed"], rates["rate_dayahead"])
+
+
+def test_condition_terms_raise_the_rate_of_worse_circuits() -> None:
+    # Arrange
+    syn = {k: 0.0 for k in ("b_leaf", "b_exp", "b_health")} | {
+        "b_veg": 0.5,
+        "b_veg_wind": 0.25,
+        "b_equip": 0.25,
+    }
+    circuits = pd.DataFrame(
+        {"length_mi": [1.0, 1.0], "pct_overhead": [1.0, 1.0], "tree_canopy_pct": [0.3, 0.3]}
+    )
+    grids = {
+        "veg_encroach": np.array([[0.1, 0.9]]),
+        "equip_log_hazard": np.array([[0.0, 1.0]]),
+        "health_static": np.zeros((1, 2)),
+    }
+    county_term = np.zeros((1, 1))
+    z_gust = np.array([[2.0]])
+    leaf = np.ones((1, 1))
+    # Act
+    other = mod.circuit_terms(syn, county_term, z_gust, leaf, np.array([0, 0]), circuits, grids)
+    # Assert
+    expected_gap = 0.5 * 0.8 + 0.25 * 0.8 * 2.0 + 0.25 * 1.0
+    assert other[0, 1] - other[0, 0] == pytest.approx(expected_gap)
 
 
 def test_second_run_skips_while_outputs_are_newer_than_inputs(world: Config) -> None:

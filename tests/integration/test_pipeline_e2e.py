@@ -1,9 +1,10 @@
 """End-to-end pipeline test on the offline fixture world (IMPLEMENTATION_PLAN section 12.2).
 
 ``python -m outage all`` runs in-process through the Typer test runner with every HTTP endpoint
-mocked by ``responses``: census, Figshare (EAGLE-I), NCEI Storm Events, IEM stations, ASOS and
-NBS. The world (``tests/fixtures/world``) is three Michigan counties, two stations and three
-years (2021 to 2023) of 40 days each; ``make_world.py`` regenerates it. The settings copy points
+mocked by ``responses``: census, Figshare (EAGLE-I), NCEI Storm Events, IEM stations, ASOS, NBS,
+the MRLC canopy WCS and the ACS summary file. The world (``tests/fixtures/world``) is three
+Michigan counties, two stations and three years (2021 to 2023) of 40 days each; ``make_world.py``
+regenerates it. The settings copy points
 ``paths.root`` at a temporary folder, so the repository's own ``data/`` and ``models/`` are never
 touched. The pipeline runs once per module (it is the slow part); each test reads its outputs.
 """
@@ -46,6 +47,13 @@ STORMS_LISTING_URL = "https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfil
 FIGSHARE_API = "https://api.figshare.com/v2/articles/24237376"
 ASOS_URL = "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py"
 MOS_URL = "https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py"
+WCS_URL = "https://www.mrlc.gov/geoserver/wcs"
+ACS_URL = (
+    "https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/"
+    "5YRData/acsdt5y2023-b25034.dat"
+)
+ACS_FILE = WORLD / "acs" / "acsdt5y2023-b25034.dat"
+CANOPY_YEAR = 2018  # settings condition_data.canopy.years and synthetic circuits.canopy_year
 ASOS_HELP = (
     "<html><body><pre>station   array   Station identifiers\n"
     "data   Multi-Params   Variables to fetch\n"
@@ -54,6 +62,8 @@ ASOS_HELP = (
 
 # processed table -> contract name (None: no contract exists, only the file is checked)
 PROCESSED_TABLES: dict[str, str | None] = {
+    "canopy_tiles": "canopy_tiles",
+    "tract_year_built": "tract_year_built",
     "counties": "counties",
     "tracts": "tracts",
     "county_customers": "county_customers",
@@ -70,10 +80,15 @@ PROCESSED_TABLES: dict[str, str | None] = {
     "county_predictions": None,
     "tail_predictions": None,
     "circuits": "circuits",
-    "circuits_hidden": "circuits_hidden",
+    "trim_events": "trim_events",
+    "equipment": "equipment",
+    "equipment_events": "equipment_events",
+    "equipment_hidden": "equipment_hidden",
+    "condition_hidden": "condition_hidden",
     "singles": "singles",
     "ami_daily": "ami_daily",
     "incipient_hidden": "incipient_hidden",
+    "expected_rate_hidden": "expected_rate_hidden",
     "waveforms": None,
     "waveform_metrics": None,
     "circuit_day": None,
@@ -140,6 +155,35 @@ def _register_world(mock: responses.RequestsMock, cfg: Config, urls: list[str]) 
         str(cfg.get("census.tract_centers_url")),
         (WORLD / "census" / "CenPop2020_Mean_TR26.txt").read_bytes(),
     )
+
+    # ACS 5-year summary file (tract "year structure built"): one plain-text file
+    add(str(cfg.get("condition_data.acs.url")), ACS_FILE.read_bytes())
+
+    # MRLC canopy WCS 1.0.0 GetCoverage: one tile per request, chosen by the bbox. A tile the world
+    # does not hold gets the server's usual HTTP 200 ServiceException, so the download fails loudly.
+    canopy = cfg.get("condition_data.canopy")
+    origin_x, origin_y = float(canopy["grid_origin_x"]), float(canopy["grid_origin_y"])
+    tile_m = float(canopy["tile_px"]) * float(canopy["pixel_m"])
+
+    def wcs_callback(request):
+        urls.append(request.url)
+        query = parse_qs(urlparse(request.url).query)
+        if query.get("request") != ["GetCoverage"]:
+            return (
+                200,
+                {},
+                "<ServiceExceptionReport>not a coverage request</ServiceExceptionReport>",
+            )
+        x0, y0, _, y1 = (float(v) for v in query["bbox"][0].split(","))
+        year = int(query["time"][0][:4])
+        ix, iy = round((x0 - origin_x) / tile_m), round((origin_y - y1) / tile_m)
+        path = WORLD / "canopy" / str(year) / f"tcc_{ix}_{iy}.tif.gz"
+        if not path.is_file():
+            body = "<ServiceExceptionReport><ServiceException>no coverage</ServiceException>"
+            return 200, {}, body + "</ServiceExceptionReport>"
+        return 200, {}, _gunzip(path)
+
+    mock.add_callback(responses.GET, re.compile(re.escape(WCS_URL) + r".*"), callback=wcs_callback)
 
     # Storm Events: directory listing plus the newest details file per year
     add(STORMS_LISTING_URL, (WORLD / "storm_events" / "listing.html").read_text(encoding="utf-8"))
@@ -273,6 +317,8 @@ def test_all_command_reads_every_endpoint_of_the_world(world: WorldRun) -> None:
     asos = [u for u in urls if ASOS_URL in u and "station=" in u]
     nbs = [u for u in urls if MOS_URL in u and "station=" in u]
     figshare = [u for u in urls if "ndownloader.figshare.com" in u]
+    wcs = [u for u in urls if u.startswith(WCS_URL)]
+    tiles = _processed(world, "canopy_tiles")
 
     # Assert
     assert len(asos) == 6  # 2 stations x 3 years
@@ -281,6 +327,9 @@ def test_all_command_reads_every_endpoint_of_the_world(world: WorldRun) -> None:
     assert len(figshare) == 3 + 3  # three yearly files and three aux files
     assert FIGSHARE_API in urls
     assert STORMS_LISTING_URL in urls
+    assert ACS_URL in urls
+    assert len(wcs) == len(tiles) > 0  # one GetCoverage per tile of the canopy year, no retries
+    assert {int(u.split("time=")[1][:4]) for u in wcs} == {CANOPY_YEAR}
 
 
 def test_pipeline_writes_only_inside_the_temporary_root(world: WorldRun) -> None:
@@ -463,6 +512,101 @@ def test_synthetic_layer_has_twenty_circuits_and_hides_its_truth(world: WorldRun
     assert len(calibration["cells"]) == 3 * 3  # counties x years
 
 
+def test_canopy_and_tract_tables_describe_the_world(world: WorldRun) -> None:
+    # Arrange
+    tiles = _processed(world, "canopy_tiles")
+    tracts = _processed(world, "tract_year_built")
+
+    # Act
+    counties = set(tracts["county_fips"])
+
+    # Assert
+    assert set(tiles["year"]) == {CANOPY_YEAR}
+    assert tiles["valid_share"].between(0.9, 1.0).all()  # the no-data corner is a few pixels
+    assert tiles["mean_canopy"].between(0.0, 100.0).all()
+    assert counties == set(COUNTIES)
+    assert len(tracts) == 12
+    assert (tracts["units_total"] > 0).all()
+    assert tracts["median_year_built"].between(1920.0, 2024.0).all()
+
+
+def test_most_circuits_take_real_canopy_from_the_fixture_tiles(world: WorldRun) -> None:
+    # Arrange
+    circuits = _processed(world, "circuits")
+    tracts = _processed(world, "tract_year_built")
+
+    # Act
+    source = circuits["canopy_source"]
+    real = source.str.startswith("NLCD")
+
+    # Assert
+    assert set(source) <= {f"NLCD {CANOPY_YEAR}", "synthetic"}
+    assert real.sum() >= 15  # the 1.5 km sample disc holds several pixels at most points
+    assert set(circuits["tract_geoid"]) <= set(tracts["tract_geoid"])
+
+
+def test_condition_records_cover_every_circuit(world: WorldRun) -> None:
+    # Arrange
+    ids = set(_processed(world, "circuits")["circuit_id"])
+
+    # Act
+    trims = _processed(world, "trim_events")
+    equipment = _processed(world, "equipment")
+    replacements = _processed(world, "equipment_events")
+
+    # Assert
+    assert set(trims["circuit_id"]) == ids
+    assert set(equipment["circuit_id"]) == ids
+    # Replacements are drawn per asset, so the two smallest circuits (4 and 11 poles at this seed)
+    # can have none; every replacement must still belong to a real circuit.
+    assert set(replacements["circuit_id"]) <= ids
+    assert len(set(replacements["circuit_id"])) >= 15
+    assert not equipment["asset_id"].duplicated().any()
+
+
+def test_condition_hidden_covers_every_circuit_day(world: WorldRun) -> None:
+    # Arrange
+    keys = ["circuit_id", "date"]
+    day = _processed(world, "circuit_day")[keys]
+    hidden = _processed(world, "condition_hidden")[keys]
+
+    # Act
+    day = day.assign(date=pd.to_datetime(day["date"]).dt.strftime("%Y-%m-%d"))
+    hidden = hidden.assign(date=pd.to_datetime(hidden["date"]).dt.strftime("%Y-%m-%d"))
+    merged = day.merge(hidden, on=keys, how="left", indicator=True)
+
+    # Assert
+    assert len(day) > 0
+    assert not hidden.duplicated(keys).any()
+    assert (merged["_merge"] == "both").all()
+
+
+def test_circuit_features_never_read_the_hidden_truth(world: WorldRun) -> None:
+    # Arrange
+    circuit_day = _processed(world, "circuit_day")
+    features = [*circuit_features.CONDITION_FEATURES, *circuit_features.M5_FEATURES]
+
+    # Act
+    columns = set(circuit_day.columns)
+
+    # Assert
+    assert set(circuit_features.CONDITION_FEATURES) <= columns  # the feature step wrote them
+    assert hidden_columns_absent(features)  # no model feature is ground truth
+    assert hidden_columns_absent(columns)
+
+
+def test_app_condition_table_passes_its_contract_and_hides_truth(world: WorldRun) -> None:
+    # Arrange
+    path = world.cfg.app_dir / APP_FILES["app_condition"]
+
+    # Act
+    frame = read_table(path, "app_condition")
+
+    # Assert
+    assert len(frame) > 0
+    assert hidden_columns_absent(frame.columns)
+
+
 def test_waveform_snippets_cover_every_kind(world: WorldRun) -> None:
     # Arrange / Act
     waves = _processed(world, "waveforms")
@@ -483,9 +627,10 @@ def test_circuit_metrics_json_has_m4_m5_and_the_half_coverage_run(world: WorldRu
     # Act
     metrics = _json(path)
 
-    # Assert
-    assert set(metrics["models"]) == {"M4", "M5", "M5_cov50"}
-    for block in metrics["models"].values():
+    # Assert (subset checks: the run may also hold base-model variants, which are not asserted here)
+    assert {"M4", "M5", "M5_cov50"} <= set(metrics["models"])
+    for name in ("M4", "M5", "M5_cov50"):
+        block = metrics["models"][name]
         assert {"top_1pct", "top_5pct", "top_10pct"} <= set(block["capture"])
         assert {"top_1pct", "top_5pct", "top_10pct"} <= set(block["capture_hidden"])
         assert 0.0 <= block["pr_auc"] <= 1.0
@@ -502,12 +647,13 @@ def test_circuit_predictions_and_sweep_only_use_the_test_year(world: WorldRun) -
     backtest = _json(world.cfg.models_dir / "sweep_backtest.json")
 
     # Assert
-    assert set(preds["model"].astype(str)) == {"M4", "M5", "M5_cov50"}
+    assert {"M4", "M5", "M5_cov50"} <= set(preds["model"].astype(str))
     assert _years(preds["date"]) == set(TEST_YEARS)
     assert preds["risk"].between(0.0, 1.0).all()
     assert _years(sweep_daily["date"]) == set(TEST_YEARS)
-    assert set(backtest) == {"M4", "M5", "M5_cov50"}
-    for summary in backtest.values():
+    assert {"M4", "M5", "M5_cov50"} <= set(backtest)
+    for name in ("M4", "M5", "M5_cov50"):  # base-model variants are not asserted here
+        summary = backtest[name]
         assert {"coverage_all", "coverage_hidden", "avg_circuits_swept", "thresholds"} <= set(
             summary
         )
@@ -565,7 +711,7 @@ def test_app_tables_keep_to_the_test_period_and_ami_circuits(world: WorldRun) ->
 
     # Assert
     assert _years(risk["date"]) == set(TEST_YEARS)
-    assert set(risk["model"]) == {"M4", "M5", "M5_cov50"}
+    assert {"M4", "M5", "M5_cov50"} <= set(risk["model"])
     assert set(ami["circuit_id"]) <= set(circuits.loc[circuits["has_ami"] == 1, "circuit_id"])
     assert set(daily["county_fips"]) == set(COUNTIES)
     assert daily.loc[daily["split"].notna(), "p_day_ahead"].notna().all()

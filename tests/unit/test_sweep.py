@@ -85,8 +85,8 @@ def _circuits_frame() -> pd.DataFrame:
             "length_mi": 4.0,
             "pct_overhead": 0.8,
             "tree_canopy_pct": 30.0,
-            "pole_age_yrs": 25.0,
-            "years_since_trim": 2.0,
+            "canopy_source": "nlcd",
+            "tract_geoid": "26163500100",
             "n_customers": [c[4] for c in CIRCUITS],
             "voltage_kv": 12.47,
             "has_ami": 0,
@@ -148,7 +148,7 @@ def _circuit_frame() -> pd.DataFrame:
                         "model": model,
                         "risk": risk,
                         "driver_1": "tree_canopy_pct",
-                        "driver_2": "pole_age_yrs",
+                        "driver_2": "pole_age_mean",
                         "driver_3": "wind_gust_mph",
                     }
                 )
