@@ -148,6 +148,7 @@ CONTRACTS: dict[str, tuple[Column, ...]] = {
         ("voltage_kv", "float"),
         ("has_ami", "bool01"),
     ),
+    "circuits_hidden": _cols(("circuit_id", "str"), ("health", "float")),
     "singles": _cols(
         ("circuit_id", "str"),
         ("start_ts", "datetime_tz"),
