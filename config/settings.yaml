@@ -103,8 +103,8 @@ nbm:
   start: "2018-11-07"
   end: "2025-12-31"
   sleep_s: 2.0
-  window: month
-  issue_cutoff_hour_utc: 13 # day-ahead: latest run at or before 13:00 UTC on D-1 (D-2 for fc2)
+  window: year # whole-year requests verified complete (8 per station instead of 86)
+  issue_cutoff_hour_utc: 13 # latest run cycle <= 13Z on D-1 (D-2 for fc2); 13Z text product is out ~14Z, so the forecast counts as issued 14:00 UTC (10 AM EDT)
 
 targets:
   outage_min_customers: 50
