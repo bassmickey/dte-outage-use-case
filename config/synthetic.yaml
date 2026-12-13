@@ -38,6 +38,7 @@ singles:
   storm_hour_weight: 4.0 # relative weight of hours with gusts >= 40 mph when sampling start time
   customers_affected: {min: 1, max: 25, geometric_p: 0.35}
   calibration_tolerance: 0.10
+  calibration_max_iter: 5
 
 ami:
   incipient:
@@ -58,6 +59,9 @@ ami:
     voltage_std_pu: 0.006
     signature_rate: 0.9
   false_alarm_rate: 0.01
+  voltage_std_noise_pu: 0.002
+  pct_meters_reporting: {mean: 0.985, sd: 0.01}
+  stuck_run_days: [2, 5]
   missing_meter_day_rate: 0.02
   stuck_reading_rate: 0.005
 

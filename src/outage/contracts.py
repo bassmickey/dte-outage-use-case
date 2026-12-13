@@ -150,6 +150,13 @@ CONTRACTS: dict[str, tuple[Column, ...]] = {
         ("has_ami", "bool01"),
     ),
     "circuits_hidden": _cols(("circuit_id", "str"), ("health", "float")),
+    # Hidden ground truth for evaluation only; never a model feature.
+    "incipient_hidden": _cols(
+        ("circuit_id", "str"),
+        ("date", "date"),
+        ("incipient_active", "bool01"),
+        ("detectable", "bool01"),
+    ),
     "singles": _cols(
         ("circuit_id", "str"),
         ("start_ts", "datetime_tz"),
