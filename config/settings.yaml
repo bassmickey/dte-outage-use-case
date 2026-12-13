@@ -114,6 +114,9 @@ targets:
   event_gap_merge_hours: 12
   baseline_days: 7
   tail_fraction_of_peak: 0.10
+  event_end_fraction_of_threshold: 0.20 # end when below max(baseline, 20% of threshold): EAGLE-I stale counts
+  event_max_hours: 240 # cap any raw event at 10 days
+  storm_cluster_hours: 48 # statewide storm = county events starting within 48 h of the first
 
 features:
   gust_thresholds_mph: [40, 50]

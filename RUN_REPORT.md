@@ -5,16 +5,19 @@
 | # | Milestone | Status |
 |---|---|---|
 | 1 | Scaffold | done |
-| 2 | Real data ingest (census, EAGLE-I, Storm Events, stations) | next |
-| 3 | Weather ingest (ASOS, NBS) | pending |
-| 4 | Targets and M1–M3 | pending |
-| 5 | Synthetic layer | pending |
+| 2 | Real data ingest (census, EAGLE-I, Storm Events, stations) | done |
+| 3 | Weather ingest (ASOS, NBS) | in progress (downloads running) |
+| 4 | Targets and M1–M3 | in progress (targets built, tuning module done) |
+| 5 | Synthetic layer | in progress (circuits built) |
 | 6 | M4, M5 and sweep | pending |
 | 7 | App | pending |
 | 8 | Polish | pending |
 
-**Next step:** Milestone 2. Implement `outage.ingest.{census,eaglei,storm_events,stations}`, then
-run downloads in the background (EAGLE-I one year at a time with `--delete-raw`).
+**Next step:** finish weather downloads (`download-weather --kind forecast` then `--kind observed`;
+both resume from files on disk), then `train-county`.
+
+Build approach: one coordinating session hands self-contained modules to subagents (Haiku for
+well-specified modules, Sonnet for leakage-critical ones), reviews each, runs the hook and commits.
 
 ## Environment
 
@@ -40,6 +43,40 @@ run downloads in the background (EAGLE-I one year at a time with `--delete-raw`)
 | https://www2.census.gov/.../CenPop2020_Mean_CO.txt | 206 | yes |
 | https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/ | 200 | yes |
 | https://mesonet.agron.iastate.edu/geojson/network/MI_ASOS.geojson | 200 | yes |
+
+## Milestone 2 summary (real data)
+
+- Census: 83 Michigan counties, 3,017 tracts.
+- EAGLE-I Michigan rows (counties): 2018 730,418 (80) · 2019 841,019 (83) · 2020 853,617 (83) ·
+  2021 841,614 (83) · 2022 864,179 (83) · 2023 834,644 (83) · 2024 870,294 (83) · 2025 904,719 (83).
+  Raw yearly CSVs deleted after extraction; Michigan Parquet totals 28 MB.
+- Michigan coverage (`coverage_history.csv`, min share covered): 2018 0.52 · 2019 0.89 · 2020 0.94 ·
+  2021 0.95 · 2022 0.95. The file has no Michigan rows after 2022, so 2023–2025 are treated as
+  covered. 2018 is below 80% and is excluded from training (training starts in 2019 anyway).
+- Storm Events: 6,749 Michigan reports 2018–2025.
+- Stations: 103 ASOS stations (78 MI, 11 IN, 10 WI, 4 OH within 50 km); every county matched to
+  up to 3 stations within 75 km (87 distinct stations used).
+- Targets: 242,526 county-days, 27,817 county events. Event end = first hour at or below
+  max(7-day baseline, 20% of the outage threshold), capped at 10 days, because EAGLE-I often
+  carries stale counts for weeks after a storm. Statewide storms group county events that start
+  within 48 h.
+
+Top 10 storms by customer-hours (county events grouped; type = most common Storm Events report):
+
+| Storm date | Counties | Customer-hours | Max county peak | Type |
+|---|---|---|---|---|
+| 2023-02-20 | 19 | 36,975,486 | 311,048 | Winter Weather |
+| 2021-08-10 | 65 | 33,971,876 | 159,871 | Thunderstorm Wind |
+| 2023-02-22 | 28 | 29,457,402 | 142,457 | Winter Storm (ice) |
+| 2021-08-08 | 42 | 26,988,632 | 265,444 | Thunderstorm Wind |
+| 2023-08-22 | 48 | 21,464,502 | 120,526 | Hail / severe |
+| 2019-07-19 | 54 | 13,597,502 | 97,824 | Thunderstorm Wind |
+| 2018-04-13 | 67 | 13,490,376 | 170,309 | Winter Storm |
+| 2019-07-17 | 37 | 12,551,392 | 157,013 | Flash Flood |
+| 2024-08-26 | 66 | 12,348,504 | 104,826 | Thunderstorm Wind |
+| 2025-03-27 | 24 | 10,267,180 | 17,912 | Ice Storm |
+
+Network smoke tests (`pytest -m network`): 5 of 5 passed.
 
 ## Failed downloads
 
