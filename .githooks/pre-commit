@@ -1,0 +1,25 @@
+#!/bin/sh
+# Quality gate: ruff lint, ruff format check, pytest (unit + integration) with >=90% branch coverage.
+# Never bypass with --no-verify and never lower the threshold.
+set -u
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT" || exit 1
+
+if [ -x ".venv/bin/python" ]; then
+  PY=".venv/bin/python"
+elif [ -x ".venv/Scripts/python.exe" ]; then
+  PY=".venv/Scripts/python.exe"
+else
+  echo "pre-commit: no virtual environment found at .venv. Create it first:" >&2
+  echo "  python3.12 -m venv .venv && pip install -e \".[dev]\"" >&2
+  exit 1
+fi
+
+echo "pre-commit: ruff check"
+"$PY" -m ruff check . || { echo "pre-commit: ruff check failed" >&2; exit 1; }
+echo "pre-commit: ruff format --check"
+"$PY" -m ruff format --check . || { echo "pre-commit: ruff format check failed (run: python -m ruff format .)" >&2; exit 1; }
+echo "pre-commit: pytest with coverage gate"
+"$PY" -m pytest -q -m "unit or integration" --cov --cov-report=term-missing --cov-fail-under=90 \
+  || { echo "pre-commit: tests failed or coverage below 90%" >&2; exit 1; }
+exit 0

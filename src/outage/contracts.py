@@ -1,0 +1,226 @@
+"""Typed column contracts for every table passed between pipeline steps.
+
+Real utility data can replace the synthetic tables as long as it satisfies these contracts.
+Every step writes its outputs through :func:`write_table`, which validates first.
+
+Column kinds:
+    str          object/string dtype (e.g. 5-digit county FIPS "26163")
+    int          integer dtype
+    float        floating dtype (ints are accepted too)
+    number       any numeric dtype
+    bool01       bool, or integers restricted to 0/1
+    datetime_tz  timezone-aware datetime64
+    date         naive datetime64 holding a calendar day (local Detroit day for daily tables)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+from pandas.api import types as ptypes
+
+
+class ContractError(ValueError):
+    """A table does not satisfy its contract."""
+
+
+@dataclass(frozen=True)
+class Column:
+    name: str
+    kind: str
+    nullable: bool = False
+
+
+def _cols(*specs: tuple) -> tuple[Column, ...]:
+    return tuple(Column(*s) for s in specs)
+
+
+CONTRACTS: dict[str, tuple[Column, ...]] = {
+    # ---- ingest -------------------------------------------------------------------------
+    "eaglei_mi": _cols(
+        ("fips_code", "str"),
+        ("county", "str"),
+        ("state", "str"),
+        ("customers_out", "number"),
+        ("ts", "datetime_tz"),
+    ),
+    "county_customers": _cols(("county_fips", "str"), ("customers", "number")),
+    "coverage": _cols(("year", "int"), ("coverage", "float")),
+    "counties": _cols(
+        ("county_fips", "str"),
+        ("county", "str"),
+        ("land_area_sqmi", "float"),
+        ("pop_lat", "float"),
+        ("pop_lon", "float"),
+        ("population", "number"),
+    ),
+    "tracts": _cols(
+        ("tract_geoid", "str"),
+        ("county_fips", "str"),
+        ("population", "number"),
+        ("lat", "float"),
+        ("lon", "float"),
+    ),
+    "storm_events": _cols(
+        ("begin_ts", "datetime_tz"),
+        ("end_ts", "datetime_tz"),
+        ("cz_type", "str"),
+        ("cz_fips", "int"),
+        ("county_fips", "str", True),
+        ("cz_name", "str"),
+        ("event_type", "str"),
+        ("magnitude", "float", True),
+        ("magnitude_type", "str", True),
+        ("damage_property", "float", True),
+    ),
+    "stations": _cols(
+        ("station", "str"),
+        ("icao", "str"),
+        ("name", "str"),
+        ("lat", "float"),
+        ("lon", "float"),
+        ("network", "str"),
+    ),
+    "county_stations": _cols(
+        ("county_fips", "str"),
+        ("station", "str"),
+        ("icao", "str"),
+        ("distance_km", "float"),
+        ("weight", "float"),
+    ),
+    "obs_hourly": _cols(
+        ("station", "str"),
+        ("valid_time", "datetime_tz"),
+        ("gust_max_mph", "float", True),
+        ("wind_mean_mph", "float", True),
+        ("precip_in", "float", True),
+        ("fzra", "bool01"),
+        ("ice_accretion_in", "float", True),
+        ("temp_f", "float", True),
+        ("dewpoint_f", "float", True),
+        ("snowdepth_in", "float", True),
+    ),
+    "forecast_hourly": _cols(
+        ("station", "str"),
+        ("run_time", "datetime_tz"),
+        ("valid_time", "datetime_tz"),
+        ("lead_hours", "number"),
+        ("forecast_source", "str"),
+    ),
+    # ---- targets ------------------------------------------------------------------------
+    "county_hour": _cols(
+        ("county_fips", "str"),
+        ("ts_hour", "datetime_tz"),
+        ("customers_out", "number"),
+        ("pct_out", "float", True),
+    ),
+    "county_day": _cols(
+        ("county_fips", "str"),
+        ("date", "date"),
+        ("y_outage_day", "bool01"),
+        ("customer_hours", "number"),
+        ("singles_proxy", "number"),
+    ),
+    "events": _cols(
+        ("event_id", "str"),
+        ("county_fips", "str"),
+        ("start_ts", "datetime_tz"),
+        ("peak_ts", "datetime_tz"),
+        ("end_ts", "datetime_tz"),
+        ("peak_customers_out", "number"),
+        ("customer_hours", "number"),
+        ("tail_hours", "float"),
+    ),
+    # ---- synthetic circuit layer ----------------------------------------------------------
+    "circuits": _cols(
+        ("circuit_id", "str"),
+        ("county_fips", "str"),
+        ("lat", "float"),
+        ("lon", "float"),
+        ("length_mi", "float"),
+        ("pct_overhead", "float"),
+        ("tree_canopy_pct", "float"),
+        ("pole_age_yrs", "number"),
+        ("years_since_trim", "number"),
+        ("n_customers", "int"),
+        ("voltage_kv", "float"),
+        ("has_ami", "bool01"),
+    ),
+    "singles": _cols(
+        ("circuit_id", "str"),
+        ("start_ts", "datetime_tz"),
+        ("customers_affected", "int"),
+        ("hidden_behind_multiple", "bool01"),
+    ),
+    "ami_daily": _cols(
+        ("circuit_id", "str"),
+        ("date", "date"),
+        ("momentary_count", "number", True),
+        ("sag_count", "number", True),
+        ("last_gasp_restore_pairs", "number", True),
+        ("voltage_std_pu", "float", True),
+        ("incipient_signature_count", "number", True),
+        ("pct_meters_reporting", "float", True),
+    ),
+}
+
+
+def _kind_ok(series: pd.Series, kind: str) -> bool:
+    if kind == "str":
+        return ptypes.is_string_dtype(series) or ptypes.is_object_dtype(series)
+    if kind == "int":
+        return ptypes.is_integer_dtype(series) and not ptypes.is_bool_dtype(series)
+    if kind in {"float", "number"}:
+        return ptypes.is_numeric_dtype(series) and not ptypes.is_bool_dtype(series)
+    if kind == "bool01":
+        if ptypes.is_bool_dtype(series):
+            return True
+        return ptypes.is_integer_dtype(series) and bool(series.dropna().isin([0, 1]).all())
+    if kind == "datetime_tz":
+        return isinstance(series.dtype, pd.DatetimeTZDtype)
+    if kind == "date":
+        return ptypes.is_datetime64_dtype(series) and not isinstance(
+            series.dtype, pd.DatetimeTZDtype
+        )
+    raise ContractError(f"unknown column kind: {kind}")
+
+
+def validate(df: pd.DataFrame, table: str) -> pd.DataFrame:
+    """Check ``df`` against the named contract. Returns ``df`` unchanged; raises ContractError."""
+    if table not in CONTRACTS:
+        raise ContractError(f"no contract named {table!r}")
+    problems: list[str] = []
+    for col in CONTRACTS[table]:
+        if col.name not in df.columns:
+            problems.append(f"missing column {col.name!r}")
+            continue
+        series = df[col.name]
+        if not _kind_ok(series, col.kind):
+            problems.append(f"column {col.name!r} has dtype {series.dtype}, expected {col.kind}")
+        elif not col.nullable and series.isna().any():
+            problems.append(f"column {col.name!r} has nulls")
+    if problems:
+        raise ContractError(f"{table}: " + "; ".join(problems))
+    return df
+
+
+def write_table(df: pd.DataFrame, path: Path, table: str | None = None) -> Path:
+    """Validate (when ``table`` is given) and write ``df`` to Parquet, creating folders."""
+    if table is not None:
+        validate(df, table)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    df.to_parquet(tmp, index=False)
+    tmp.replace(path)
+    return path
+
+
+def read_table(path: Path, table: str | None = None) -> pd.DataFrame:
+    """Read a Parquet table and validate it when ``table`` is given."""
+    df = pd.read_parquet(path)
+    if table is not None:
+        validate(df, table)
+    return df

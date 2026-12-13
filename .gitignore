@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+logs/
+models/optuna/
+data/*
+!data/app/
+data/app/*
+!data/app/*.parquet
+!data/app/*.geojson
+!data/app/.gitkeep

@@ -1,0 +1,162 @@
+# Michigan Outage Outlook pipeline settings.
+# All paths are relative to paths.root (relative paths resolve against the repo root,
+# i.e. the parent of the folder holding this file).
+
+timezone: America/Detroit
+synthetic_config: synthetic.yaml # relative to this file's folder
+log_level: INFO
+
+paths:
+  root: ..
+  raw: data/raw
+  interim: data/interim
+  processed: data/processed
+  app: data/app
+  models: models
+  logs: logs
+
+years:
+  eaglei: [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+  weather: [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+  train: [2019, 2020, 2021, 2022, 2023]
+  test: [2024, 2025]
+  calibration_year: 2023
+  cv_validation_years: [2021, 2022, 2023]
+
+network:
+  timeout_s: 60
+  max_attempts: 6
+  backoff_base_s: 2.0
+  user_agent: outage-outlook/0.1 (research demo)
+  check_hosts:
+    - https://pypi.org/simple/
+    - https://files.pythonhosted.org/
+    - https://github.com/
+    - https://api.github.com/
+    - https://figshare.com/
+    - https://api.figshare.com/v2/articles/24237376
+    - https://ndownloader.figshare.com/files/42547705
+    - https://www2.census.gov/geo/docs/reference/cenpop2020/county/CenPop2020_Mean_CO.txt
+    - https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/
+    - https://mesonet.agron.iastate.edu/geojson/network/MI_ASOS.geojson
+
+eaglei:
+  figshare_article_id: 24237376
+  figshare_api: https://api.figshare.com/v2/articles/24237376
+  states: [Michigan, MI]
+  source_timezone: UTC # dataset documentation states UTC timestamps; assumption is logged
+  coverage_min: 0.80
+  ffill_max_minutes: 30
+  files:
+    2018: {name: eaglei_outages_2018.csv, id: 42547879}
+    2019: {name: eaglei_outages_2019.csv, id: 42547885}
+    2020: {name: eaglei_outages_2020.csv, id: 42547894}
+    2021: {name: eaglei_outages_2021.csv, id: 42547891}
+    2022: {name: eaglei_outages_2022.csv, id: 42547897}
+    2023: {name: eaglei_outages_2023.csv, id: 44574907}
+    2024: {name: eaglei_outages_2024.csv, id: 53581661}
+    2025: {name: eaglei_outages_2025.csv, id: 62164877}
+  aux_files:
+    mcc: {name: MCC.csv, id: 42547708}
+    coverage: {name: coverage_history.csv, id: 42547714}
+    dqi: {name: DQI.csv, id: 42547705}
+  download_url_template: https://ndownloader.figshare.com/files/{id}
+
+census:
+  state_fips: "26"
+  county_shapes_urls:
+    - https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_county_500k.zip
+    - https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_county_500k.zip
+  county_centers_url: https://www2.census.gov/geo/docs/reference/cenpop2020/county/CenPop2020_Mean_CO.txt
+  tract_centers_url: https://www2.census.gov/geo/docs/reference/cenpop2020/tract/CenPop2020_Mean_TR26.txt
+  simplify_tolerance_deg: 0.005
+
+storm_events:
+  base_url: https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/
+  years: [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+  state: MICHIGAN
+  keep_columns:
+    [BEGIN_DATE_TIME, END_DATE_TIME, CZ_TYPE, CZ_FIPS, CZ_NAME, EVENT_TYPE,
+     MAGNITUDE, MAGNITUDE_TYPE, DAMAGE_PROPERTY, CZ_TIMEZONE]
+
+stations:
+  networks: [MI_ASOS]
+  neighbor_networks: [OH_ASOS, IN_ASOS, WI_ASOS]
+  neighbor_buffer_km: 50
+  radius_km: 75
+  n_nearest: 3
+  geojson_url_template: https://mesonet.agron.iastate.edu/geojson/network/{network}.geojson
+  csv_url_template: https://mesonet.agron.iastate.edu/sites/networks.php?network={network}&format=csv
+
+asos:
+  url: https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py
+  variables: [tmpf, dwpf, relh, drct, sknt, gust, peak_wind_gust, p01i, wxcodes,
+              ice_accretion_1hr, snowdepth]
+  sleep_s: 2.0
+  report_types: [3, 4] # 3 = routine (METAR), 4 = specials, per the IEM help page
+
+nbm:
+  url: https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py
+  json_url: https://mesonet.agron.iastate.edu/api/1/mos.json
+  model: NBS
+  fallback_model: GFS
+  start: "2018-11-07"
+  end: "2025-12-31"
+  sleep_s: 2.0
+  window: month
+  issue_cutoff_hour_utc: 13 # day-ahead: latest run at or before 13:00 UTC on D-1 (D-2 for fc2)
+
+targets:
+  outage_min_customers: 50
+  outage_min_pct: 0.005
+  singles_delta_min: 1
+  singles_delta_max: 25
+  event_gap_merge_hours: 12
+  baseline_days: 7
+  tail_fraction_of_peak: 0.10
+
+features:
+  gust_thresholds_mph: [40, 50]
+  leaf_on_months: [5, 6, 7, 8, 9, 10]
+  cold_c: -15
+  hot_c: 32
+  antecedent_days: [3, 7]
+  history_days: [7, 365]
+  circuit_history_days: [30, 365]
+  ami_windows_days: [3, 7]
+
+tuning:
+  n_trials: 60
+  timeout_minutes: 45
+  seed: 42
+  early_stopping_rounds: 50
+  max_boost_rounds: 2000
+
+dte:
+  # DTE Electric service territory counties and the share of each county's customers DTE serves.
+  counties:
+    "26063": {name: Huron, share: 0.5}
+    "26157": {name: Tuscola, share: 1.0}
+    "26151": {name: Sanilac, share: 1.0}
+    "26147": {name: St. Clair, share: 1.0}
+    "26087": {name: Lapeer, share: 1.0}
+    "26093": {name: Livingston, share: 1.0}
+    "26065": {name: Ingham, share: 0.5}
+    "26125": {name: Oakland, share: 1.0}
+    "26099": {name: Macomb, share: 1.0}
+    "26163": {name: Wayne, share: 1.0}
+    "26161": {name: Washtenaw, share: 1.0}
+    "26091": {name: Lenawee, share: 0.5}
+    "26115": {name: Monroe, share: 1.0}
+
+sweep:
+  risk_threshold: 0.2
+  radius_miles: 5
+  cluster_miles: 5
+  default_cost_per_truck_roll: 500 # placeholder, NOT DTE's real cost
+
+app:
+  map_style: carto-darkmatter
+  fallback_map_style: white-bg
+  max_frames: 168
+  top_events: 20
