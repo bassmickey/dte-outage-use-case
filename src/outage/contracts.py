@@ -15,6 +15,7 @@ Column kinds:
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -213,7 +214,7 @@ def write_table(df: pd.DataFrame, path: Path, table: str | None = None) -> Path:
         validate(df, table)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # unique per process
     df.to_parquet(tmp, index=False)
     tmp.replace(path)
     return path
