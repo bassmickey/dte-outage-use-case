@@ -6,15 +6,15 @@
 |---|---|---|
 | 1 | Scaffold | done |
 | 2 | Real data ingest (census, EAGLE-I, Storm Events, stations) | done |
-| 3 | Weather ingest (ASOS, NBS) | in progress (ASOS done: 696 station-years, 5.8M hourly rows; NBS running) |
-| 4 | Targets and M1–M3 | in progress (targets built; M1–M3 code + tests done, real training waits for weather) |
+| 3 | Weather ingest (ASOS, NBS) | done |
+| 4 | Targets and M1–M3 | in progress (`train-county` running on real data) |
 | 5 | Synthetic layer | in progress (code done, circuits built; `synth` waits for county features) |
 | 6 | M4, M5 and sweep | pending |
-| 7 | App | pending |
+| 7 | App | in progress (app data, maps, charts done; pages being built) |
 | 8 | Polish | pending |
 
-**Next step:** finish weather downloads (`download-weather --kind forecast` then `--kind observed`;
-both resume from files on disk), then `train-county`.
+**Next step:** `train-county` (log: `logs/train_county.log`), then `synth`, `train-circuit`,
+`app-data`.
 
 Build approach: one coordinating session hands self-contained modules to subagents (Haiku for
 well-specified modules, Sonnet for leakage-critical ones), reviews each, runs the hook and commits.
@@ -77,6 +77,19 @@ Top 10 storms by customer-hours (county events grouped; type = most common Storm
 | 2025-03-27 | 24 | 10,267,180 | 17,912 | Ice Storm |
 
 Network smoke tests (`pytest -m network`): 5 of 5 passed.
+
+## Milestone 3 summary (weather)
+
+- Stations: 87 distinct ASOS stations matched to the 83 counties (up to 3 within 75 km each).
+- ASOS (observed): 696 station-years 2018–2025, 0 failed, 5,799,472 station-hours
+  (`data/processed/obs_hourly.parquet`, 43 MB).
+- NBS (forecast): 19,810,148 forecast rows from 86 stations, runs 2018-11-08 to 2025-12-31
+  (`data/processed/forecast_hourly.parquet`, 184 MB). The IEM NBS archive starts 2018-11-08.
+- NBS columns found: tmp, dpt, wdr, wsp, gst, sky, p06, p12, q06, q12, t03, t06, pzr, psn, ppl,
+  pra, plus snow and ice amounts (mapped to `tmp_f … ice_in`).
+- 10 small airports have no NBS before 2020 and no GFS MOS archive either (the fallback returned
+  empty files), so all rows are `forecast_source = NBS`. Their counties use the other matched
+  stations; any county-day left without a forecast is flagged `has_fc1 = 0` and excluded.
 
 ## Failed downloads
 
