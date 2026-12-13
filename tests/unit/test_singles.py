@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import time
@@ -612,3 +613,17 @@ def test_newer_input_or_missing_output_triggers_a_rebuild(world: Config) -> None
     assert rebuilt["skipped"] is False
     assert restored["skipped"] is False
     assert (world.processed / "ami_daily.parquet").is_file()
+
+
+def test_edited_synthetic_config_triggers_a_rebuild(world: Config, tmp_path) -> None:
+    # Arrange
+    syn_file = tmp_path / "synthetic_edit.yaml"
+    syn_file.write_text("seed: 1\n", encoding="utf-8")
+    cfg = dataclasses.replace(world, synthetic_source=syn_file)
+    mod.run(cfg)
+    future = time.time() + 120
+    os.utime(syn_file, (future, future))
+    # Act
+    rebuilt = mod.run(cfg)
+    # Assert
+    assert rebuilt["skipped"] is False

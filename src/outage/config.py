@@ -49,6 +49,7 @@ class Config:
     synthetic: dict[str, Any]
     root: Path
     source: Path | None = field(default=None, compare=False)
+    synthetic_source: Path | None = field(default=None, compare=False)
 
     def get(self, dotted: str, default: Any = _MISSING) -> Any:
         """Look up ``a.b.c`` in settings. Raises ConfigError if missing and no default."""
@@ -139,7 +140,13 @@ def load_config(
 
     root_value = Path(str(_lookup(settings, "paths.root", ".", "settings")))
     root = root_value if root_value.is_absolute() else (settings_path.parent / root_value)
-    return Config(settings=settings, synthetic=synthetic, root=root.resolve(), source=settings_path)
+    return Config(
+        settings=settings,
+        synthetic=synthetic,
+        root=root.resolve(),
+        source=settings_path,
+        synthetic_source=syn_path if syn_path.is_file() else None,
+    )
 
 
 def parse_years(value: str | None, default: list[int] | None = None) -> list[int]:

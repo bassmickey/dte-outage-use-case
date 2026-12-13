@@ -141,3 +141,17 @@ def test_setup_logging_runs(cfg):
     setup_logging(None, "debug")
     # Assert
     assert True
+
+
+def test_load_config_records_the_synthetic_file_it_read(tmp_path) -> None:
+    # Arrange
+    settings = tmp_path / "settings.yaml"
+    settings.write_text("paths: {root: .}\n", encoding="utf-8")
+    (tmp_path / "synthetic.yaml").write_text("seed: 3\n", encoding="utf-8")
+    # Act
+    with_syn = load_config(settings)
+    (tmp_path / "synthetic.yaml").unlink()
+    without_syn = load_config(settings)
+    # Assert
+    assert with_syn.synthetic_source == (tmp_path / "synthetic.yaml").resolve()
+    assert without_syn.synthetic_source is None

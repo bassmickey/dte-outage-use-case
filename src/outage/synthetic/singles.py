@@ -608,7 +608,10 @@ def run(cfg: Config) -> dict[str, Any]:
     paths = _input_paths(cfg)
     out_paths = [cfg.processed / name for name in _OUTPUTS]
     calibration_path = cfg.models_dir / CALIBRATION_FILE
-    if _is_current([*out_paths, calibration_path], list(paths.values())):
+    inputs = list(paths.values())
+    if cfg.synthetic_source is not None:
+        inputs.append(cfg.synthetic_source)  # coefficient edits must regenerate the data
+    if _is_current([*out_paths, calibration_path], inputs):
         logger.info("synthetic singles and AMI already up to date; skipping")
         return _summary_from_disk(cfg, calibration_path)
 
