@@ -1000,3 +1000,23 @@ def test_local_day_converts_utc_to_the_local_calendar_date():
 
     # Assert
     assert local.iloc[0] == pd.Timestamp("2024-07-15")
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        (
+            {"models": {"M4": {"pr_auc": 0.4}}, "ami_uplift": {"pr_auc_delta": 0.1}},
+            {"M4": {"pr_auc": 0.4}, "ami_uplift": {"pr_auc_delta": 0.1}},
+        ),
+        ({"M4": {"pr_auc": 0.4}}, {"M4": {"pr_auc": 0.4}}),
+        (None, None),
+    ],
+)
+def test_flatten_circuit_metrics_lifts_models_block(given, expected) -> None:
+    # Arrange
+    payload = given
+    # Act
+    out = app_data.flatten_circuit_metrics(payload)
+    # Assert
+    assert out == expected

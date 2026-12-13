@@ -1,0 +1,74 @@
+# Synthetic generator settings for the offline end-to-end test world: the same coefficients as
+# config/synthetic.yaml, a short date range (the world's weather spans 1 June to 10 July of 2021 to
+# 2023) and 20 circuits in total (Wayne 11, Oakland 6, Washtenaw 3 at 1,800 customers each).
+
+seed: 20240601
+start_date: "2021-05-25"
+end_date: "2023-07-15"
+
+circuits:
+  customers_per_circuit: 1800
+  customer_split_concentration: 4.0 # Dirichlet concentration when splitting county customers
+  jitter_km: [0.5, 3.0]
+  rural_density_per_sqmi: 300 # tract population density below this counts as rural
+  length_mi_lognormal: {urban: {mean: 1.6, sigma: 0.45}, rural: {mean: 2.6, sigma: 0.5}}
+  pct_overhead_beta: {urban: {a: 3.0, b: 3.0}, rural: {a: 8.0, b: 2.0}}
+  tree_canopy_beta: {urban: {a: 2.0, b: 5.0}, rural: {a: 4.0, b: 3.0}}
+  pole_age_years: [5, 70]
+  years_since_trim: [0, 6]
+  voltage_kv_choices: [4.8, 13.2]
+  voltage_kv_probs: [0.3, 0.7]
+  ami_coverage: 0.85 # a few circuits without AMI
+  health:
+    sd: 1.0
+    pole_age_coef: -0.02 # per year above the 37.5-year midpoint
+    trim_coef: -0.15 # per year since trim
+
+singles:
+  b_gust: 0.55
+  b_gust_hrs: 0.25
+  b_rain: 0.20
+  b_ice: 0.90
+  b_leaf: 0.60
+  b_exp: 0.35
+  b_health: -0.30
+  b_incip: 1.40
+  noise_sd: 0.3
+  storm_hour_weight: 4.0 # relative weight of hours with gusts >= 40 mph when sampling start time
+  customers_affected: {min: 1, max: 25, geometric_p: 0.35}
+  calibration_tolerance: 0.10
+  calibration_max_iter: 5
+
+ami:
+  incipient:
+    base_daily_prob: 0.004 # higher than the real config: only 20 circuits
+    health_coef: -0.6 # log-odds change per unit of health (worse health -> higher prob)
+    duration_days: [3, 21]
+  detectable_fraction: 0.70
+  baseline:
+    momentary_rate: 0.05
+    sag_rate: 0.10
+    windy_sag_multiplier: 2.0
+    last_gasp_rate: 0.02
+    voltage_std_pu: 0.008
+  incipient_effect:
+    momentary_rate: 0.6
+    sag_rate: 0.8
+    last_gasp_rate: 0.25
+    voltage_std_pu: 0.006
+    signature_rate: 0.9
+  false_alarm_rate: 0.01
+  voltage_std_noise_pu: 0.002
+  pct_meters_reporting: {mean: 0.985, sd: 0.01}
+  stuck_run_days: [2, 5]
+  missing_meter_day_rate: 0.02
+  stuck_reading_rate: 0.005
+
+waveforms:
+  sample_rate_hz: 7680
+  nominal_hz: 60
+  cycles: 12
+  nominal_v_rms: 120.0
+  sag_depth_pu: 0.35
+  arc_spike_pu: 0.25
+  fault_depth_pu: 0.85

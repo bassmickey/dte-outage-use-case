@@ -1,0 +1,147 @@
+# Settings for the offline end-to-end test world (tests/integration/test_pipeline_e2e.py).
+# A complete replacement for config/settings.yaml: 3 Michigan counties, 2 ASOS stations and
+# 2021-2023 only. The test copies this file next to synthetic.yaml in a temporary folder and
+# points paths.root at it, so nothing is written inside the repository.
+
+timezone: America/Detroit
+synthetic_config: synthetic.yaml # relative to this file's folder
+log_level: WARNING
+
+paths:
+  root: . # the test replaces this with a temporary folder
+  raw: data/raw
+  interim: data/interim
+  processed: data/processed
+  app: data/app
+  models: models
+  logs: logs
+
+years:
+  eaglei: [2021, 2022, 2023]
+  weather: [2021, 2022, 2023]
+  train: [2021, 2022]
+  test: [2023]
+  calibration_year: 2022
+  cv_validation_years: [2022]
+
+network:
+  timeout_s: 10
+  max_attempts: 2
+  backoff_base_s: 0.0
+  user_agent: outage-outlook/0.1 (research demo)
+  check_hosts: []
+
+eaglei:
+  figshare_article_id: 24237376
+  figshare_api: https://api.figshare.com/v2/articles/24237376
+  states: [Michigan, MI]
+  source_timezone: UTC
+  coverage_min: 0.80
+  ffill_max_minutes: 30
+  files:
+    2021: {name: eaglei_outages_2021.csv, id: 42547891}
+    2022: {name: eaglei_outages_2022.csv, id: 42547897}
+    2023: {name: eaglei_outages_2023.csv, id: 44574907}
+  aux_files:
+    mcc: {name: MCC.csv, id: 42547708}
+    coverage: {name: coverage_history.csv, id: 42547714}
+    dqi: {name: DQI.csv, id: 42547705}
+  download_url_template: https://ndownloader.figshare.com/files/{id}
+
+census:
+  state_fips: "26"
+  county_shapes_urls:
+    - https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_county_500k.zip
+    - https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_county_500k.zip
+  county_centers_url: https://www2.census.gov/geo/docs/reference/cenpop2020/county/CenPop2020_Mean_CO.txt
+  tract_centers_url: https://www2.census.gov/geo/docs/reference/cenpop2020/tract/CenPop2020_Mean_TR26.txt
+  simplify_tolerance_deg: 0.005
+
+storm_events:
+  base_url: https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/
+  years: [2021, 2022, 2023]
+  state: MICHIGAN
+  keep_columns:
+    [BEGIN_DATE_TIME, END_DATE_TIME, CZ_TYPE, CZ_FIPS, CZ_NAME, EVENT_TYPE,
+     MAGNITUDE, MAGNITUDE_TYPE, DAMAGE_PROPERTY, CZ_TIMEZONE]
+
+stations:
+  networks: [MI_ASOS]
+  neighbor_networks: [OH_ASOS, IN_ASOS, WI_ASOS]
+  neighbor_buffer_km: 50
+  radius_km: 75
+  n_nearest: 3
+  geojson_url_template: https://mesonet.agron.iastate.edu/geojson/network/{network}.geojson
+  csv_url_template: https://mesonet.agron.iastate.edu/sites/networks.php?network={network}&format=csv&nohtml=on
+
+asos:
+  url: https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py
+  variables: [tmpf, dwpf, relh, drct, sknt, gust, peak_wind_gust, p01i, wxcodes,
+              ice_accretion_1hr, snowdepth]
+  sleep_s: 0.0
+  report_types: [3, 4]
+
+nbm:
+  url: https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py
+  json_url: https://mesonet.agron.iastate.edu/api/1/mos.json
+  model: NBS
+  fallback_model: GFS
+  start: "2021-01-01"
+  end: "2023-12-31"
+  sleep_s: 0.0
+  window: year
+  issue_cutoff_hour_utc: 13
+
+targets:
+  outage_min_customers: 50
+  outage_min_pct: 0.005
+  singles_delta_min: 1
+  singles_delta_max: 25
+  event_gap_merge_hours: 12
+  baseline_days: 7
+  tail_fraction_of_peak: 0.10
+  event_end_fraction_of_threshold: 0.20
+  event_max_hours: 240
+  storm_cluster_hours: 48
+
+features:
+  gust_thresholds_mph: [40, 50]
+  leaf_on_months: [5, 6, 7, 8, 9, 10]
+  cold_c: -15
+  hot_c: 32
+  antecedent_days: [3, 7]
+  history_days: [7, 365]
+  circuit_history_days: [30, 365]
+  ami_windows_days: [3, 7]
+
+tuning:
+  n_trials: 2
+  timeout_minutes: 1
+  seed: 37 # the first two Optuna trials draw small min_child_samples, so 120-row folds can split
+  early_stopping_rounds: 5
+  max_boost_rounds: 40
+  num_threads: 1
+
+circuit_model:
+  neg_rate: 0.5
+  shap_sample: 200
+  driver_top_n: 5
+
+dte:
+  counties:
+    "26163": {name: Wayne, share: 1.0}
+    "26125": {name: Oakland, share: 1.0}
+    "26161": {name: Washtenaw, share: 0.5}
+
+sweep:
+  risk_threshold: 0.1
+  storm_threshold: 0.3 # M1 probability that makes a county a work area
+  radius_miles: 5
+  cluster_miles: 5
+  default_cost_per_truck_roll: 500 # placeholder, NOT DTE's real cost
+
+app:
+  map_style: carto-darkmatter
+  fallback_map_style: white-bg
+  max_frames: 168
+  top_events: 20

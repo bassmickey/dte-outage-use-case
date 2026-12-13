@@ -1,0 +1,3 @@
+{"type": "FeatureCollection", "features": [
+{"type": "Feature", "id": "SBN", "properties": {"elevation": 190.0, "sname": "SOUTH BEND", "archive_begin": "1973-01-01", "archive_end": null, "state": "IN", "country": "US", "tzname": "America/Detroit", "sid": "SBN", "network": "IN_ASOS", "online": true}, "geometry": {"type": "Point", "coordinates": [-86.3173, 41.7086]}}
+]}

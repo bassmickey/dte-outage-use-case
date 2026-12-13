@@ -1,0 +1,3 @@
+{"type": "FeatureCollection", "features": [
+{"type": "Feature", "id": "MKE", "properties": {"elevation": 190.0, "sname": "MILWAUKEE", "archive_begin": "1973-01-01", "archive_end": null, "state": "WI", "country": "US", "tzname": "America/Detroit", "sid": "MKE", "network": "WI_ASOS", "online": true}, "geometry": {"type": "Point", "coordinates": [-87.8966, 42.9472]}}
+]}

@@ -591,10 +591,23 @@ def _data_summary(tables: dict[str, pd.DataFrame]) -> dict[str, Any]:
     }
 
 
+def flatten_circuit_metrics(circuit: Any) -> Any:
+    """Lift ``circuit_metrics.json``'s ``models`` block to the top level.
+
+    The circuit model nests per-model metrics under ``models``; the app reads ``circuit["M4"]``.
+    Other keys (``ami_uplift``, ``notes``, ...) are kept. Anything else passes through.
+    """
+    if not isinstance(circuit, dict) or not isinstance(circuit.get("models"), dict):
+        return circuit
+    rest = {k: v for k, v in circuit.items() if k != "models"}
+    return {**circuit["models"], **rest}
+
+
 def _write_metrics(cfg: Config, dst: Path, tables: dict[str, pd.DataFrame]) -> None:
     payload: dict[str, Any] = {
         key: _load_json(cfg.models_dir / name) for key, name in METRIC_FILES.items()
     }
+    payload["circuit"] = flatten_circuit_metrics(payload["circuit"])
     payload["data_summary"] = _data_summary(tables)
     payload["built_at"] = datetime.now(UTC).isoformat(timespec="seconds")
     _write_json(dst, _json_safe(payload), indent=2)

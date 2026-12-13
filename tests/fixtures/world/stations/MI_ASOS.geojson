@@ -1,0 +1,5 @@
+{"type": "FeatureCollection", "features": [
+{"type": "Feature", "id": "DTW", "properties": {"elevation": 190.0, "sname": "DETROIT METRO AIRPORT", "archive_begin": "1973-01-01", "archive_end": null, "state": "MI", "country": "US", "tzname": "America/Detroit", "sid": "DTW", "network": "MI_ASOS", "online": true}, "geometry": {"type": "Point", "coordinates": [-83.3534, 42.2124]}},
+{"type": "Feature", "id": "PTK", "properties": {"elevation": 190.0, "sname": "OAKLAND COUNTY INTL", "archive_begin": "1973-01-01", "archive_end": null, "state": "MI", "country": "US", "tzname": "America/Detroit", "sid": "PTK", "network": "MI_ASOS", "online": true}, "geometry": {"type": "Point", "coordinates": [-83.4188, 42.6653]}},
+{"type": "Feature", "id": "OLD", "properties": {"elevation": 190.0, "sname": "OLD RETIRED FIELD", "archive_begin": "1973-01-01", "archive_end": "2015-06-30", "state": "MI", "country": "US", "tzname": "America/Detroit", "sid": "OLD", "network": "MI_ASOS", "online": true}, "geometry": {"type": "Point", "coordinates": [-83.4, 42.3]}}
+]}
