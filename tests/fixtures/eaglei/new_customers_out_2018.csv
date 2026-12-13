@@ -1,0 +1,6 @@
+fips_code,county,state,customers_out,run_start_time
+26163,Wayne,Michigan,50,2018-01-01 00:00:00
+26163,Wayne,Michigan,60,2018-01-01 00:15:00
+26001,Alcona,MI,3,2018-01-01 00:00:00
+26001,Alcona,MI,,2018-01-01 00:30:00
+01001,Autauga,Alabama,2,2018-01-01 00:00:00

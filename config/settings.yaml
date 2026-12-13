@@ -86,7 +86,7 @@ stations:
   radius_km: 75
   n_nearest: 3
   geojson_url_template: https://mesonet.agron.iastate.edu/geojson/network/{network}.geojson
-  csv_url_template: https://mesonet.agron.iastate.edu/sites/networks.php?network={network}&format=csv
+  csv_url_template: https://mesonet.agron.iastate.edu/sites/networks.php?network={network}&format=csv&nohtml=on
 
 asos:
   url: https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py

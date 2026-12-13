@@ -1,0 +1,3 @@
+{"type": "FeatureCollection", "features": [
+{"type": "Feature", "id": "SBN", "properties": {"elevation": 237.0, "sname": "SOUTH BEND", "time_domain": "(1948-Now)", "archive_begin": "1948-01-01", "archive_end": null, "state": "IN", "country": "US", "wfo": "IWX", "tzname": "America/Indiana/Indianapolis", "county": "St. Joseph", "sid": "SBN", "network": "IN_ASOS", "online": true, "synop": 4850, "attributes": {"IS_AWOS": "1"}}, "geometry": {"type": "Point", "coordinates": [-86.3173, 41.7086]}}
+]}

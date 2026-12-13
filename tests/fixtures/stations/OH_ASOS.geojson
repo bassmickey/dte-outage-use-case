@@ -1,0 +1,4 @@
+{"type": "FeatureCollection", "features": [
+{"type": "Feature", "id": "TOL", "properties": {"elevation": 209.0, "sname": "TOLEDO EXPRESS", "time_domain": "(1948-Now)", "archive_begin": "1948-01-01", "archive_end": null, "state": "OH", "country": "US", "wfo": "CLE", "tzname": "America/New_York", "county": "Lucas", "sid": "TOL", "network": "OH_ASOS", "online": true, "synop": 4824, "attributes": {"IS_AWOS": "1"}}, "geometry": {"type": "Point", "coordinates": [-83.8078, 41.5868]}},
+{"type": "Feature", "id": "CLE", "properties": {"elevation": 241.0, "sname": "CLEVELAND HOPKINS", "time_domain": "(1948-Now)", "archive_begin": "1948-01-01", "archive_end": null, "state": "OH", "country": "US", "wfo": "CLE", "tzname": "America/New_York", "county": "Cuyahoga", "sid": "CLE", "network": "OH_ASOS", "online": true, "synop": 4863, "attributes": {"IS_AWOS": "1"}}, "geometry": {"type": "Point", "coordinates": [-81.8519, 41.4117]}}
+]}
