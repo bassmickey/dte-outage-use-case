@@ -54,6 +54,9 @@ HIGHER_IS_BETTER: dict[str, bool] = {
 }
 DEFAULT_TEST_YEARS: tuple[int, ...] = (2024, 2025)
 DEFAULT_TWEEDIE_POWER = 1.5
+# Tweedie deviance is always SCORED at this power. Deviances at different powers are on
+# different scales, so scoring each trial at its own (tuned) power would reward high powers.
+SCORING_TWEEDIE_POWER = DEFAULT_TWEEDIE_POWER
 _PREDICTION_FLOOR = 1e-9
 _THREADS: dict[str, int] = {"n": 0}  # 0 = automatic; set from config by configure_threads()
 
@@ -224,7 +227,7 @@ def cv_score(
     full = _full_params(task, params)
     y_arr = np.asarray(y, dtype=float)
     w_arr = None if weight is None else np.asarray(weight, dtype=float)
-    power = float(full.get("tweedie_variance_power", DEFAULT_TWEEDIE_POWER))
+    power = SCORING_TWEEDIE_POWER  # fixed, whatever power the model trains with
     oof = np.full(len(y_arr), np.nan)
     scores: list[float] = []
     iterations: list[int] = []

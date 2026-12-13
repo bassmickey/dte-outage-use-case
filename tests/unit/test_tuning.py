@@ -412,3 +412,28 @@ def test_configure_threads_applies_config_and_zero_means_automatic(cfg: Config) 
     # Assert
     assert one == 1 and params_one["num_threads"] == 1
     assert zero == 0 and 1 <= params_auto["num_threads"] <= 4
+
+
+def test_tweedie_cv_is_scored_at_a_fixed_power_whatever_the_training_power() -> None:
+    # Arrange
+    rng = np.random.default_rng(3)
+    dates = pd.Series(pd.date_range("2019-01-01", "2023-12-31", freq="3D"))
+    X = pd.DataFrame({"a": rng.normal(size=len(dates))})
+    y = rng.gamma(1.0, np.exp(X["a"])) * (rng.random(len(dates)) < 0.4)
+    folds = tuning.expanding_folds(dates, [2022, 2023], [2024, 2025])
+    # Act
+    scores = {}
+    for power in (1.1, 1.9):
+        params = {"tweedie_variance_power": power, "num_threads": 1}
+        mean, _, oof = tuning.cv_score(params, X, y, folds, "tweedie", 5, 30)
+        expected = np.mean(
+            [
+                tuning.metric("tweedie", y[va], oof[va], tuning.SCORING_TWEEDIE_POWER)
+                for _, va in folds
+            ]
+        )
+        scores[power] = (mean, expected)
+    # Assert
+    for mean, expected in scores.values():
+        assert mean == pytest.approx(expected)
+    assert tuning.SCORING_TWEEDIE_POWER == tuning.DEFAULT_TWEEDIE_POWER

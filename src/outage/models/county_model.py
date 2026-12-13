@@ -324,7 +324,7 @@ def train_m2(
                 test_years=[int(v) for v in cfg.get("years.test")],
             )
             booster.save_model(str(cfg.models_dir / f"m2_{target}_{scenario}.txt"))
-            power = float(result.best_params.get("tweedie_variance_power", 1.5))
+            power = tuning.SCORING_TWEEDIE_POWER  # same scale for tuned, default and baseline
             pred = booster.predict(X_te)
             default = _default_model(X_tr, y_tr, train["date"], task, cfg)
             metrics = evaluate.regression_metrics(y_te, pred, kind, power)
